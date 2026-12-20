@@ -319,6 +319,157 @@ Geç eşleme: “Geç Eşlenen” profili için FutbolOkulu tarafında bir sporc
 
 Deneme kulübü gerektiğinde sıfırdan kurulup yeni anahtar üretilebilir.
 
+## CMJ çekimini FutbolOkulu uygulamasından başlatma
+
+Antrenör FutbolOkulu uygulamasında sporcuyu seçer, talimatları görür, videoyu çeker ve sonucu aynı ekranda alır. Analiz Quadra Lab sunucusunda yapılır.
+
+### Yetki modeli
+
+- **FutbolOkulu sunucusu** kulübün sonuç anahtarıyla (`qli_…`) oturum açar, deneme oluşturur, durumu okur.
+- Deneme oluşturulunca yanıtta **denemeye özel yükleme yetkisi** (`qlup_…`) gelir: yalnız o denemenin videosunu yükler ve durumunu okur, 60 dakika geçerlidir. FutbolOkulu sunucusu bu yetkiyi kendi mobil uygulamasına iletir. Kulüp anahtarı mobil uygulamaya hiç verilmez.
+- Aynı `attemptId` ile deneme tekrar oluşturulursa ve video henüz yüklenmediyse yeni bir yükleme yetkisi verilir; öncekiler geçersiz olur.
+
+### Çekim talimatları
+
+`GET /v1/integrations/futbolokulu/protocols/cmj` (isteğe bağlı `?version=1`) sürümlü talimatı döner. Alanlar:
+
+- `capture`: yatay çekim, yandan görünüm, telefon yerden 10–30 cm, 2–3 m uzakta, sabit; en az 50 fps (önerilen 120, tercih 240/120/60), en az 720p; MP4 veya MOV, en fazla 200 MB; kayıt inişten ~0,7 sn sonra biter, en fazla 8 sn. Kadrajda ayaklar, ayak bilekleri, dizler ve kalça her an görünür.
+- `athlete`: başlangıç duruşu, eller belde (kol savurmak yok), kalkış, havada dizler gergin, iniş.
+- `attempts`: 2 geçerli deneme gerekir, oturumda sporcu başına en fazla 5 deneme, 30–60 sn dinlenme; oturum sonucu geçerli denemelerin en yükseği; geçerlilik kuralları.
+- `steps`: 7 Türkçe adım, her biri ilgili medyaya bağlı.
+- `preflight`: uygulamanın çekimden önce kontrol edebileceği koşullar (sabitlik, yatay, fps, ışık, kadrajda sporcu, kayıt başında 1 sn bekleme) ve antrenöre gösterilecek mesajlar.
+- `reasonCodes`: analiz sonrası neden kodları; her biri `action` (`retake`, `review`, `none`) ve antrenöre gösterilecek `coachMessage` ile.
+- `media`: `cmj-kamera-yerlesimi.svg` (telefonun yeri, yüksekliği, mesafesi, kadraj) ve `cmj-hareket.svg` (eller belde hareket döngüsü, animasyonlu SVG). Adresler yanıttaki `url` alanında; aynı anahtarla indirilir ve önbelleğe alınabilir.
+
+Talimat oturumun protokol sürümüyle eşleşir: oturum yanıtındaki `protocolVersion` ile talimat istenir.
+
+### Uç noktalar
+
+| İşlem | Uç nokta | Yetki |
+| --- | --- | --- |
+| Talimat | `GET /v1/integrations/futbolokulu/protocols/cmj` | Kulüp anahtarı |
+| Oturum aç | `POST /v1/integrations/futbolokulu/capture/sessions` | Kulüp anahtarı |
+| Oturum durumu ve sonuç | `GET /v1/integrations/futbolokulu/capture/sessions/{sessionId}` | Kulüp anahtarı |
+| Oturumu kapat | `POST /v1/integrations/futbolokulu/capture/sessions/{sessionId}/close` | Kulüp anahtarı |
+| Deneme oluştur | `POST /v1/integrations/futbolokulu/capture/sessions/{sessionId}/attempts` | Kulüp anahtarı |
+| Video yükle, analizi başlat | `PUT /v1/integrations/futbolokulu/capture/uploads/{attemptId}` (multipart, alan `file`) | Yükleme yetkisi |
+| Deneme durumu | `GET /v1/integrations/futbolokulu/capture/attempts/{attemptId}` | Yükleme yetkisi veya kulüp anahtarı |
+
+Analizi videonun yüklenmesi başlatır. CMJ analizi genelde birkaç saniye sürer; deneme durumu `analyzing` iken 2 sn arayla sorgulayın.
+
+### Tekrar gönderim (bağlantı koparsa)
+
+- Oturum: aynı `clientSessionId` ile tekrar gönderilirse yeni oturum açılmaz, aynı oturum `200` ile döner (ilk açılış `201`).
+- Deneme: `attemptId` istemcide üretilir (UUID önerilir). Aynı kimlikle tekrar gönderilirse aynı deneme döner.
+- Video: aynı dosya tekrar yüklenirse yeni analiz açılmaz, mevcut durum döner. Analizi bitmiş denemeye farklı video yüklenemez (`409 already_analyzed`); yeni çekim yeni `attemptId` ile yapılır.
+
+### Örnek: oturum açma
+
+```
+POST /v1/integrations/futbolokulu/capture/sessions
+Authorization: Bearer qli_…
+{ "clientSessionId": "fo-ses-2026-12-21-u14a-1", "teamExternalId": "fo-team-83",
+  "athleteExternalIds": ["fo-athlete-951"], "coachEmail": "antrenor@kulup.org" }
+
+201
+{ "sessionId": "ses_1c2e1e59f6c04ce9879d", "clientSessionId": "fo-ses-2026-12-21-u14a-1",
+  "teamExternalId": "fo-team-83", "testCode": "cmj", "protocolVersion": 1, "sessionDate": "2026-12-21",
+  "status": "open",
+  "athletes": [ { "athleteExternalId": "fo-athlete-951", "requiredValidAttempts": 2, "validAttempts": 0,
+                  "attemptsUsed": 0, "maxAttempts": 5, "remainingAttempts": 5, "complete": false,
+                  "attempts": [], "result": null } ] }
+```
+
+`coachEmail` isteğe bağlıdır; Quadra Lab'de o takıma yetkili bir kullanıcıya karşılık gelirse oturum onun adına açılır, yoksa bağlantıyı onaylayan yöneticinin adına. `testCode` varsayılan `cmj`, `sessionDate` varsayılan bugün.
+
+### Örnek: deneme ve yükleme
+
+```
+POST /v1/integrations/futbolokulu/capture/sessions/ses_1c2e…/attempts
+Authorization: Bearer qli_…
+{ "attemptId": "fo-att-7f3c2a91", "athleteExternalId": "fo-athlete-951",
+  "capturedAt": "2026-12-21T15:04:10Z", "device": { "model": "Pixel 8", "fps": 120 } }
+
+201
+{ "attemptId": "fo-att-7f3c2a91", "sessionId": "ses_1c2e…", "athleteExternalId": "fo-athlete-951",
+  "status": "uploading", "capturedAt": "2026-12-21T15:04:10Z", "measurement": null,
+  "reasonCode": null, "action": null, "coachMessage": null,
+  "upload": { "method": "PUT", "url": "/v1/integrations/futbolokulu/capture/uploads/fo-att-7f3c2a91",
+              "field": "file", "token": "qlup_…", "expiresAt": "2026-12-21T16:04:10Z",
+              "maxBytes": 209715200, "containers": ["mp4", "mov"] } }
+
+PUT /v1/integrations/futbolokulu/capture/uploads/fo-att-7f3c2a91
+Authorization: Bearer qlup_…
+Content-Type: multipart/form-data  (file=@cmj.mp4)
+```
+
+Hatalı kadraj:
+
+```json
+{ "attemptId": "fo-att-7f3c2a91", "status": "retake_required", "measurement": null,
+  "reasonCode": "feet_out_of_frame", "action": "retake",
+  "coachMessage": "Ayaklar kadraj dışında kaldı. Telefonu biraz uzaklaştırın veya ayak hizasına indirin, tekrar çekin." }
+```
+
+Geçerli deneme:
+
+```json
+{ "attemptId": "fo-att-7f3c2a92", "status": "valid",
+  "measurement": { "metrics": [ { "code": "jump_height", "value": 31.0, "unit": "cm", "method": "flight_time" },
+                                { "code": "flight_time", "value": 503.0, "unit": "ms", "method": "video" } ],
+                   "qualifier": "estimated", "algorithmVersion": "cmj-flight-0.1.0" },
+  "reasonCode": null, "action": null, "coachMessage": null }
+```
+
+Deneme durumları: `uploading` (video bekleniyor), `analyzing`, `valid`, `retake_required` (neden koduna göre tekrar çekin), `review_required` (otomatik ölçüm emin olamadı, Quadra Lab'de antrenör incelemesi bekler), `cancelled` (ör. onay geri çekildi).
+
+### Örnek: oturumun nihai sonucu
+
+`GET /v1/integrations/futbolokulu/capture/sessions/{sessionId}` her sporcu için geçerli deneme sayısını, kalan denemeyi ve yayımlanan sonucu verir. `result`, sonuç akışındaki kaydın aynısıdır (aynı `externalResultId`):
+
+```json
+{ "athleteExternalId": "fo-athlete-951", "requiredValidAttempts": 2, "validAttempts": 2,
+  "attemptsUsed": 3, "maxAttempts": 5, "remainingAttempts": 2, "complete": true,
+  "attempts": [ … ],
+  "result": { "schemaVersion": 2, "externalResultId": "qlr_c19bf390274e4c888c64", "revision": 1,
+              "status": "published", "testCode": "cmj", "protocolVersion": 1,
+              "measuredAt": "2026-12-21T15:05:02Z", "validAttempts": 2, "totalAttempts": 3,
+              "metrics": [ { "code": "jump_height", "value": 31.0, "unit": "cm", … } ], … } }
+```
+
+İki geçerli denemeden sonra sonuç yayımlanır ve sonuç akışına (`GET …/results`) da düşer; FutbolOkulu aynı `externalResultId` ile ikinci kez yazmaz. Sonradan daha iyi bir geçerli deneme eklenirse aynı kimlik, daha yüksek revizyonla güncellenir.
+
+### Hata kodları (çekim)
+
+| HTTP | `error` | Anlamı |
+| --- | --- | --- |
+| 422 | `team_not_mapped` | Takım Quadra Lab'de eşlenmemiş; önce kadro çekimi |
+| 422 | `athletes_rejected` | `errors[]` içinde sporcu başına `athlete_not_mapped`, `athlete_not_in_team` veya `consent_withdrawn`; oturum açılmaz |
+| 422 | `athlete_not_in_session` | Sporcu bu oturumda değil |
+| 409 | `session_closed` | Oturum kapalı |
+| 409 | `attempt_limit_reached` | Sporcu için 5 deneme doldu |
+| 409 | `attempt_id_conflict` | `attemptId` başka oturum veya sporcu için kullanılmış |
+| 409 | `consent_withdrawn` | Sporcunun ölçüm onayı geri çekilmiş |
+| 409 | `already_analyzed` | Analizi bitmiş denemeye farklı video |
+| 413 | `video_too_large` | 200 MB üstü |
+| 415 | `unsupported_video` | MP4 veya MOV değil |
+| 401 | `invalid_upload_token` | Yükleme yetkisi yanlış veya yenilenmiş |
+| 401 | `upload_token_expired` | Süresi doldu; denemeyi aynı `attemptId` ile yeniden oluşturun |
+| 402 | `pro_required` | Kulüp Pro değil |
+
+### Deneme ortamında benzetim
+
+Deneme kulübünde gerçek CMJ videosu çekmeden ekranları denemek için yükleme isteğine `X-Quadra-Simulate` başlığı eklenebilir. `valid:31.5` geçerli bir deneme (cm) üretir; bir neden kodu (ör. `feet_out_of_frame`, `landing_not_in_frame`, `camera_moved`) o hatayı üretir. Başlık yoksa gerçek analiz çalışır. Canlı kulüplerde bu başlık reddedilir (`403 not_sandbox`).
+
+### Ortak kabul testi: CMJ çekimi
+
+1. FutbolOkulu uygulaması `protocols/cmj` talimatını ve iki görseli gösterir.
+2. Oturum `clientSessionId` ile açılır; aynı istek tekrar gönderilince aynı `sessionId` döner.
+3. Deneme oluşturulur, `X-Quadra-Simulate: feet_out_of_frame` ile yüklenir: ekranda tekrar çekim uyarısı ve `coachMessage` görünür.
+4. Bağlantı kopması: aynı `attemptId` ile deneme tekrar oluşturulur, aynı video iki kez yüklenir; tek deneme ve tek analiz kalır.
+5. İki geçerli deneme (gerçek video veya `valid:<cm>`): ölçüm aynı ekranda görünür, oturum `complete: true` olur, `result.externalResultId` sonuç akışındaki kayıtla aynıdır.
+6. Gerçek bir CMJ videosuyla (benzetimsiz) en az bir deneme yapılır ve ölçüm ile `coachMessage` akışı doğrulanır.
+
 ## FutbolOkulu ekibine açık sorular
 
 - [x] Sporcu kimlikleri sezonlar arası kalıcı mı? Evet, FutbolOkulu ekibi kalıcı kimlik kullanılmasını istedi.
