@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useApp } from '../lib/app-state';
 import { C, glow, alpha } from '../lib/theme';
-import { ClubLogo } from './ClubLogo';
+import { QuadraMark } from './QuadraMark';
 import { Icon } from './Icon';
 
 export function TopBar({ title, subtitle }: { title: string; subtitle?: string }) {
@@ -18,7 +18,7 @@ export function TopBar({ title, subtitle }: { title: string; subtitle?: string }
   return (
     <View style={{ paddingTop: insets.top + 10, paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12,
       backgroundColor: C.bg, borderBottomWidth: 1, borderColor: C.lineSoft }}>
-      <ClubLogo size={36} radius={10} />
+      <QuadraMark size={34} />
       <View style={{ flex: 1 }}>
         <Text style={{ color: C.muted, fontSize: 12, fontWeight: '600' }} numberOfLines={1}>{subtitle ?? me?.organization.name}</Text>
         <Text style={{ color: C.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.4 }} numberOfLines={1}>{title}</Text>
