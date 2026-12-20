@@ -8,3 +8,7 @@ backend/models/*.task
 __pycache__/
 .venv/
 .pytest_cache/
+
+# Sunucu sırları
+deploy/.env
+*.env.bak*

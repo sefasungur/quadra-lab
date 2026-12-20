@@ -4,8 +4,12 @@
 set -euo pipefail
 ROOT=/opt/quadra-lab
 cd "$ROOT"
-sudo -u quadra git fetch --quiet origin main
-sudo -u quadra git reset --hard --quiet origin/main
+if [ "${QL_DEPLOY_REEXEC:-}" != 1 ]; then
+  sudo -u quadra git fetch --quiet origin main
+  sudo -u quadra git reset --hard --quiet origin/main
+  # Betiğin kendisi de değişmiş olabilir: yeni sürümle baştan çalış.
+  QL_DEPLOY_REEXEC=1 exec bash "$ROOT/deploy/native/deploy.sh"
+fi
 sudo -u quadra "$ROOT/.venv/bin/pip" install --quiet -r backend/requirements.txt
 MODEL=backend/models/pose_landmarker_full.task
 if [ ! -s "$MODEL" ]; then
