@@ -20,7 +20,7 @@ systemctl restart quadra-lab
 PORT=$(grep -E '^QL_API_PORT=' deploy/.env | cut -d= -f2); PORT=${PORT:-8010}
 for i in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then
-    echo "Quadra Lab ayakta: $(git rev-parse --short HEAD)"; exit 0
+    echo "Quadra Lab ayakta: $(sudo -u quadra git rev-parse --short HEAD)"; exit 0
   fi
   sleep 2
 done
