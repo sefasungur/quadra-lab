@@ -6,11 +6,12 @@ import {
 
 import { C } from '../lib/theme';
 import type { CmjRecorderProps } from './CmjRecorder.types';
+import { AutoStopBar } from './AutoStop';
 import { FramingGuide } from './FramingGuide';
 import { Button } from './ui';
 
 /** CMJ çekimi: arka kamera, sesiz, mümkün olan en yüksek kare hızı (240 → 120 → 60). */
-export function CmjRecorder({ athleteName, attemptNo, maxSeconds, preferredFps, onRecorded, onCancel }: CmjRecorderProps) {
+export function CmjRecorder({ athleteName, attemptNo, maxSeconds, autoStopSeconds, preferredFps, onRecorded, onCancel }: CmjRecorderProps) {
   const { hasPermission, requestPermission } = useCameraPermission();
   const video = useVideoOutput({ targetResolution: CommonResolutions.HD_16_9, enableAudio: false, fileType: 'mp4' });
   const [fps, setFps] = useState<number | null>(null);
@@ -27,13 +28,15 @@ export function CmjRecorder({ athleteName, attemptNo, maxSeconds, preferredFps, 
   useEffect(() => {
     if (!recording) return;
     const t = setInterval(() => setElapsed(Date.now() - startedAt.current), 100);
-    return () => clearInterval(t);
-  }, [recording]);
+    // Otomatik bitiş: antrenör yalnız başlatır, kayıt süre dolunca kendisi durur
+    const auto = setTimeout(() => { recorder.current?.stopRecording().catch(() => {}); }, autoStopSeconds * 1000);
+    return () => { clearInterval(t); clearTimeout(auto); };
+  }, [recording, autoStopSeconds]);
 
   async function start() {
     setError(null);
     try {
-      const r = await video.createRecorder({ maxDuration: maxSeconds });
+      const r = await video.createRecorder({ maxDuration: Math.max(maxSeconds, autoStopSeconds + 1) });
       recorder.current = r;
       startedAt.current = Date.now();
       setElapsed(0);
@@ -88,6 +91,7 @@ export function CmjRecorder({ athleteName, attemptNo, maxSeconds, preferredFps, 
         <Text style={st.name}>{athleteName}</Text>
         <Text style={st.sub}>Deneme {attemptNo} · {fps ? `${fps} fps` : 'fps…'}</Text>
       </View>
+      <AutoStopBar elapsedMs={elapsed} seconds={autoStopSeconds} recording={recording} />
       {error ? <Text style={st.err}>{error}</Text> : null}
       <View style={st.bottom}>
         <Pressable onPress={onCancel} disabled={recording} style={{ width: 80, opacity: recording ? 0.3 : 1 }}>

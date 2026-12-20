@@ -14,12 +14,12 @@ const PROTOCOL = {
     steps: [
       'Telefonu yan tarafa, sporcudan 2–3 m uzağa ve ayak hizasına yerleştir.',
       'Sporcu ellerini beline koyar, dik durur.',
-      'Kayda bas, sporcu 1 sn bekler, hızla çöküp dikey sıçrar.',
+      'Kayda bas, sporcu 1 sn bekler, hızla çöküp dikey sıçrar. Kayıt 4 sn sonra kendiliğinden biter.',
       'İnişte dizler sıçrama anındaki gibi gergin; ayak uçlarıyla iner.',
       'İnişten sonra 1 sn sabit durur, kaydı bitir.',
     ],
   },
-  rules: { required_valid_attempts: 2, max_attempts: 5, max_clip_seconds: 8 },
+  rules: { required_valid_attempts: 2, max_attempts: 5, max_clip_seconds: 8, clip_seconds: 4 },
 };
 
 const G = 9.80665;

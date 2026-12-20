@@ -60,7 +60,7 @@ export interface Protocol {
   id: number;
   version: number;
   setup: { camera: string; distance_m: string; framing: string; fps_preferred: number[]; min_fps: number; steps: string[] };
-  rules: { required_valid_attempts: number; max_attempts: number; max_clip_seconds: number };
+  rules: { required_valid_attempts: number; max_attempts: number; max_clip_seconds: number; clip_seconds?: number };
 }
 
 export interface Participant {

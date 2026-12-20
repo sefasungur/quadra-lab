@@ -17,10 +17,10 @@ export function FramingGuide() {
 
 const g = StyleSheet.create({
   box: {
-    position: 'absolute', left: '22%', right: '22%', top: '16%', bottom: '18%',
+    position: 'absolute', left: '22%', right: '22%', top: '21%', bottom: '18%',
     borderWidth: 2, borderColor: 'rgba(198,255,61,0.55)', borderRadius: 16, borderStyle: 'dashed',
   },
   ground: { position: 'absolute', left: '10%', right: '10%', bottom: '24%', height: 3, backgroundColor: C.lime, borderRadius: 2 },
   label: { position: 'absolute', bottom: '20%', left: 0, right: 0, textAlign: 'center', color: C.lime, fontSize: 13, fontWeight: '700' },
-  side: { position: 'absolute', top: '12%', left: 0, right: 0, textAlign: 'center', color: 'rgba(255,255,255,0.75)', fontSize: 11, letterSpacing: 1.5, fontWeight: '700' },
+  side: { position: 'absolute', top: '17%', left: 0, right: 0, textAlign: 'center', color: 'rgba(255,255,255,0.75)', fontSize: 11, letterSpacing: 1.5, fontWeight: '700' },
 });

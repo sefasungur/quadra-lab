@@ -5,9 +5,10 @@ import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-nativ
 
 import { C } from '../lib/theme';
 import type { CmjRecorderProps } from './CmjRecorder.types';
+import { AutoStopBar } from './AutoStop';
 import { FramingGuide } from './FramingGuide';
 
-export function CmjRecorder({ athleteName, attemptNo, onRecorded, onCancel }: CmjRecorderProps) {
+export function CmjRecorder({ athleteName, attemptNo, autoStopSeconds, onRecorded, onCancel }: CmjRecorderProps) {
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const startedAt = useRef(0);
@@ -22,7 +23,12 @@ export function CmjRecorder({ athleteName, attemptNo, onRecorded, onCancel }: Cm
       Animated.timing(jump, { toValue: -1, duration: 260, easing: Easing.out(Easing.quad), useNativeDriver: false }),
       Animated.timing(jump, { toValue: 0, duration: 260, easing: Easing.in(Easing.quad), useNativeDriver: false }),
     ]).start();
-    return () => clearInterval(t);
+    const auto = setTimeout(() => {
+      setRecording(false);
+      onRecorded({ uri: `demo://clip-${Date.now()}.mp4`, fps: 240, durationMs: autoStopSeconds * 1000 });
+    }, autoStopSeconds * 1000);
+    return () => { clearInterval(t); clearTimeout(auto); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recording, jump]);
 
   const ty = jump.interpolate({ inputRange: [-1, 0, 1], outputRange: [-90, 0, 40] });
@@ -41,6 +47,7 @@ export function CmjRecorder({ athleteName, attemptNo, onRecorded, onCancel }: Cm
         </Animated.View>
       </View>
       <FramingGuide />
+      <AutoStopBar elapsedMs={elapsed} seconds={autoStopSeconds} recording={recording} />
       <View style={st.top}>
         <Text style={st.name}>{athleteName}</Text>
         <Text style={st.sub}>Deneme {attemptNo} · 240 fps (önizleme)</Text>

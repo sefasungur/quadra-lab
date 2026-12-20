@@ -16,7 +16,7 @@ import type { Team } from '../../lib/types';
 const CMJ_STEPS = [
   'Telefonu yana, 2–3 m uzağa ve ayak hizasına sabitle.',
   'Sporcu ellerini beline koyar, dik durur.',
-  'Kayıt başlar; 1 sn bekler, hızla çöküp dikey sıçrar.',
+  'Kayda bas; sporcu 1 sn bekler, hızla çöküp sıçrar. Kayıt 4 sn sonra kendisi biter.',
   'Ayak uçlarıyla, dizler gergin iner; 1 sn sabit kalır.',
 ];
 
