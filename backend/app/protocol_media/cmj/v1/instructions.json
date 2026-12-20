@@ -1,0 +1,245 @@
+{
+  "testCode": "cmj",
+  "protocolVersion": 1,
+  "instructionsVersion": 1,
+  "language": "tr",
+  "name": "Dikey Sıçrama (CMJ)",
+  "summary": "Eller belde, iki ayakla, aşağı çöküp hemen yukarı sıçrama. Yükseklik telefon videosundan uçuş süresiyle tahmin edilir.",
+  "capture": {
+    "orientation": "landscape",
+    "cameraView": "side",
+    "cameraHeightCm": {
+      "min": 10,
+      "max": 30,
+      "text": "Telefon ayak hizasında, yerden 10–30 cm yükseklikte"
+    },
+    "distanceM": {
+      "min": 2,
+      "max": 3
+    },
+    "stable": true,
+    "fps": {
+      "min": 50,
+      "recommended": 120,
+      "preferred": [
+        240,
+        120,
+        60
+      ]
+    },
+    "resolution": {
+      "minHeightPx": 720
+    },
+    "clip": {
+      "autoStopAfterLandingMs": 700,
+      "maxSeconds": 8,
+      "preRollSeconds": 1
+    },
+    "video": {
+      "containers": [
+        "mp4",
+        "mov"
+      ],
+      "codecs": [
+        "h264",
+        "hevc"
+      ],
+      "maxBytes": 209715200,
+      "audioIgnored": true
+    },
+    "framing": {
+      "mustBeVisible": [
+        "feet",
+        "ankles",
+        "knees",
+        "hips"
+      ],
+      "text": "Ayaklar ve kalça çekim boyunca her an kadrajda. Sporcu kameraya yan durur; kalkış ve iniş aynı noktada.",
+      "background": "Sade, sporcuyla zıt renkte; arkada başka hareket eden kişi olmasın."
+    }
+  },
+  "athlete": {
+    "startPosition": "Dik duruş, ayaklar kalça genişliğinde, ağırlık iki ayakta eşit.",
+    "hands": "Eller belde (kalçada); sıçrama ve iniş boyunca bırakılmaz. Kol savurmak yok.",
+    "countermovement": "Hızla çeyrek–yarım çömelme, duraksamadan yukarı sıçrama.",
+    "takeoff": "İki ayakla, dizler ve ayak bilekleri tam uzanmış kalkış.",
+    "flight": "Havada dizler gergin; bacaklar bükülmez, dizler göğse çekilmez.",
+    "landing": "İki ayakla, ayak uçlarıyla, kalkış noktasına iniş; dizler inişe kadar gergin, sonra yumuşatılır. İnişten sonra 1 sn sabit durur."
+  },
+  "attempts": {
+    "requiredValid": 2,
+    "maxPerSession": 5,
+    "restSeconds": {
+      "min": 30,
+      "max": 60
+    },
+    "sessionResult": "Geçerli denemelerden en yüksek jump_height (dictionary sessionSummary: best_of_valid)",
+    "validWhen": [
+      "Sporcu, iki ayak ve kalça tüm klip boyunca tespit edildi",
+      "Klipte tek bir sıçrama var; kalkış ve iniş görüldü",
+      "Uçuş süresi 150–1000 ms aralığında",
+      "Telefon sabit kaldı, kare hızı en az 50 fps"
+    ]
+  },
+  "steps": [
+    {
+      "order": 1,
+      "title": "Telefonu yerleştir",
+      "text": "Telefonu sporcunun tam yanına, 2–3 m uzağa, ayak hizasında ve yatay konumda sabitleyin (sehpa veya zemin).",
+      "media": "camera_setup"
+    },
+    {
+      "order": 2,
+      "title": "Kadrajı kontrol et",
+      "text": "Sporcunun ayakları ve kalçası kadrajda olsun; kalkış ve iniş noktası ekranın ortasında kalsın.",
+      "media": "camera_setup"
+    },
+    {
+      "order": 3,
+      "title": "Başlangıç duruşu",
+      "text": "Sporcu dik durur, ellerini beline koyar, ağırlığı iki ayakta eşit.",
+      "media": "motion"
+    },
+    {
+      "order": 4,
+      "title": "Kaydı başlat",
+      "text": "Kayda basın; sporcu 1 sn hareketsiz bekler.",
+      "media": null
+    },
+    {
+      "order": 5,
+      "title": "Sıçrama",
+      "text": "Sporcu hızla çöküp duraksamadan en yükseğe sıçrar; eller belde, havada dizler gergin.",
+      "media": "motion"
+    },
+    {
+      "order": 6,
+      "title": "İniş",
+      "text": "Aynı noktaya ayak uçlarıyla iner, 1 sn sabit durur. Kayıt inişten sonra kendiliğinden biter (en fazla 8 sn).",
+      "media": "motion"
+    },
+    {
+      "order": 7,
+      "title": "Tekrar",
+      "text": "30–60 sn dinlenme ile en az 2 geçerli deneme alın; en fazla 5 deneme.",
+      "media": null
+    }
+  ],
+  "preflight": [
+    {
+      "code": "camera_stable",
+      "check": "İvmeölçer/jiroskop kayıt sırasında sabit",
+      "message": "Telefonu sabitleyin, çekim sırasında dokunmayın."
+    },
+    {
+      "code": "landscape",
+      "check": "Cihaz yatay",
+      "message": "Telefonu yatay çevirin."
+    },
+    {
+      "code": "fps",
+      "check": "Seçilen kamera formatı en az 60 fps (tercihen 120/240)",
+      "message": "Kamerayı yüksek kare hızına ayarlayın (en az 60 fps)."
+    },
+    {
+      "code": "light",
+      "check": "Ortam ışığı yeterli (pozlama süresi ≤ 1/250 sn önerilir)",
+      "message": "Daha aydınlık bir alana geçin."
+    },
+    {
+      "code": "athlete_in_frame",
+      "check": "Önizlemede bir kişi ve iki ayak görünüyor (cihaz içi poz tespiti varsa)",
+      "message": "Sporcunun ayakları ve kalçası kadrajda olsun."
+    },
+    {
+      "code": "still_before_jump",
+      "check": "Kayıt başında ~1 sn hareketsizlik",
+      "message": "Kayda başladıktan sonra sporcu 1 sn beklesin."
+    }
+  ],
+  "statuses": {
+    "uploading": "Deneme oluşturuldu, video bekleniyor",
+    "analyzing": "Video alındı, analiz ediliyor",
+    "valid": "Geçerli deneme; ölçüm hazır",
+    "retake_required": "Geçersiz; neden koduna göre tekrar çekin",
+    "review_required": "Otomatik ölçüm emin olamadı; Quadra Lab'de antrenör incelemesi bekleniyor",
+    "cancelled": "İptal edildi (ör. ölçüm onayı geri çekildi)"
+  },
+  "reasonCodes": [
+    {
+      "code": "person_not_detected",
+      "action": "retake",
+      "coachMessage": "Sporcu görüntüde bulunamadı. Sporcunun tamamı kadrajda ve ışık yeterli olsun, tekrar çekin."
+    },
+    {
+      "code": "feet_out_of_frame",
+      "action": "retake",
+      "coachMessage": "Ayaklar kadraj dışında kaldı. Telefonu biraz uzaklaştırın veya ayak hizasına indirin, tekrar çekin."
+    },
+    {
+      "code": "takeoff_not_detected",
+      "action": "retake",
+      "coachMessage": "Kalkış görülmedi. Kayda sporcu hareketsizken başlayın; sporcu 1 sn bekleyip sıçrasın."
+    },
+    {
+      "code": "landing_not_in_frame",
+      "action": "retake",
+      "coachMessage": "İniş kaydedilmedi. Sporcu aynı noktaya insin ve inişten sonra 1 sn kayıtta kalın."
+    },
+    {
+      "code": "multiple_jumps",
+      "action": "retake",
+      "coachMessage": "Klipte birden fazla sıçrama var. Her denemede tek sıçrama çekin."
+    },
+    {
+      "code": "flight_time_out_of_range",
+      "action": "retake",
+      "coachMessage": "Uçuş süresi beklenen aralıkta değil. Eller belde kalsın, havada dizler bükülmesin; tekrar çekin."
+    },
+    {
+      "code": "low_frame_rate",
+      "action": "retake",
+      "coachMessage": "Kare hızı çok düşük. Kamerayı en az 60 fps'e (tercihen 120/240) ayarlayıp tekrar çekin."
+    },
+    {
+      "code": "camera_moved",
+      "action": "retake",
+      "coachMessage": "Telefon çekim sırasında hareket etti. Telefonu sabitleyin ve dokunmadan tekrar çekin."
+    },
+    {
+      "code": "clip_too_short",
+      "action": "retake",
+      "coachMessage": "Klip çok kısa. Kayda sıçramadan önce başlayın, inişten sonra bitirin."
+    },
+    {
+      "code": "analysis_error",
+      "action": "review",
+      "coachMessage": "Video otomatik çözümlenemedi; deneme antrenör incelemesine düştü. Dilerseniz yeni deneme çekin."
+    },
+    {
+      "code": "coach_invalidated",
+      "action": "retake",
+      "coachMessage": "Antrenör bu denemeyi geçersiz saydı."
+    },
+    {
+      "code": "consent_withdrawn",
+      "action": "none",
+      "coachMessage": "Sporcunun ölçüm onayı geri çekildi; bu sporcu ölçülemez."
+    }
+  ],
+  "media": [
+    {
+      "id": "camera_setup",
+      "type": "image/svg+xml",
+      "path": "cmj-kamera-yerlesimi.svg",
+      "description": "Yandan görünüm: telefonun yeri, yüksekliği, mesafesi ve kadraj."
+    },
+    {
+      "id": "motion",
+      "type": "image/svg+xml",
+      "animated": true,
+      "path": "cmj-hareket.svg",
+      "description": "Hareket döngüsü (yandan, eller belde): duruş, çömelme, kalkış, uçuş, iniş."
+    }
+  ]
+}

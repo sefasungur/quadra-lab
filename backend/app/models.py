@@ -127,6 +127,9 @@ class TestSession(Base):
     session_date: Mapped[date] = mapped_column(Date)
     status: Mapped[str] = mapped_column(String(20), default="open")  # open | closed
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # FutbolOkulu'nun açtığı oturum: istemci oturum kimliği (idempotent açılış) ve bağlantı
+    external_ref: Mapped[Optional[str]] = mapped_column(String(120))
+    connection_id: Mapped[Optional[str]] = mapped_column(String(40))
     participants: Mapped[list["SessionParticipant"]] = relationship(
         order_by="SessionParticipant.position", cascade="all, delete-orphan")
     protocol: Mapped[ProtocolVersion] = relationship()
@@ -161,6 +164,9 @@ class Attempt(Base):
     metrics: Mapped[Optional[dict]] = mapped_column(JSON)
     quality: Mapped[Optional[dict]] = mapped_column(JSON)
     reason_code: Mapped[Optional[str]] = mapped_column(String(60))
+    # FutbolOkulu mobil uygulamasının yalnız bu denemenin videosunu yüklemesi için kısa ömürlü yetki
+    upload_token_hash: Mapped[Optional[str]] = mapped_column(String(64))
+    upload_token_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     source: Mapped[str] = mapped_column(String(20), default="auto")  # auto | manual
     algorithm_version: Mapped[Optional[str]] = mapped_column(String(40))
     analysis_runs: Mapped[int] = mapped_column(Integer, default=0)

@@ -204,7 +204,7 @@ def test_sandbox_scenarios(env):
     client, h = env
     from app import fo_sandbox
     db = SessionLocal()
-    org, tok = fo_sandbox.setup(db)
+    org, tok = fo_sandbox.ensure(db)
     db.close()
     ih = {"Authorization": f"Bearer {tok}"}
     page = pull(client, ih)

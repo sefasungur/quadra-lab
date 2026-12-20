@@ -97,7 +97,8 @@ def _fo_sync_loop():
 app = FastAPI(title="Quadra Lab API", version="0.1.0", lifespan=lifespan)
 
 _FO_PUBLIC = ("/v1/integrations/futbolokulu/results", "/v1/integrations/futbolokulu/dictionary",
-              "/v1/integrations/futbolokulu/mappings", "/v1/integrations/futbolokulu/sandbox")
+              "/v1/integrations/futbolokulu/mappings", "/v1/integrations/futbolokulu/sandbox",
+              "/v1/integrations/futbolokulu/capture", "/v1/integrations/futbolokulu/protocols")
 
 
 @app.exception_handler(HTTPException)
@@ -884,38 +885,41 @@ def create_attempt(body: AttemptIn, c: Ctx = Depends(ctx), db: Session = Depends
     return _attempt_out(a)
 
 
-@app.put("/v1/attempts/{attempt_id}/video")
-def upload_video(attempt_id: str, file: UploadFile = File(...), c: Ctx = Depends(ctx),
-                 db: Session = Depends(get_db)):
-    a = _get_org_obj(db, Attempt, attempt_id, c)
-    _session(db, a.session_id, c)
+def _store_attempt_video(db: Session, a: Attempt, file: UploadFile, fo: bool = False) -> Attempt:
+    """Denemenin videosunu kaydeder ve analizi başlatır. Aynı klip yeniden yüklenirse yeni iş açmaz."""
+    def err(code, status, key, msg):
+        raise HTTPException(status, {"error": key, "message": msg} if fo or key in ("attempt_cancelled",) else msg)
     if a.status == "cancelled":
-        raise HTTPException(409, {"error": "attempt_cancelled", "message": "Deneme iptal edildi (ör. ölçüm onayı geri çekildi)"})
-    # Dosyayı geçici yere yaz + özet
-    org_dir = VIDEO_DIR / c.org_id
+        err("cancelled", 409, "attempt_cancelled", "Deneme iptal edildi (ör. ölçüm onayı geri çekildi)")
+    org_dir = VIDEO_DIR / a.organization_id
     org_dir.mkdir(parents=True, exist_ok=True)
     h = hashlib.sha256()
     size = 0
+    head = b""
     fd, tmp = tempfile.mkstemp(dir=org_dir, suffix=".part")
     with os.fdopen(fd, "wb") as out:
         while chunk := file.file.read(1024 * 1024):
+            if len(head) < 12:
+                head += chunk[:12]
             size += len(chunk)
             if size > MAX_UPLOAD_BYTES:
                 out.close()
                 os.unlink(tmp)
-                raise HTTPException(413, "video çok büyük")
+                err("size", 413, "video_too_large", f"video en fazla {MAX_UPLOAD_BYTES // (1024 * 1024)} MB olabilir")
             h.update(chunk)
             out.write(chunk)
+    if fo and head[4:8] != b"ftyp":
+        os.unlink(tmp)
+        err("type", 415, "unsupported_video", "Video MP4 veya MOV (ISO BMFF) olmalı")
     sha = h.hexdigest()
-
     if a.video_sha256 == sha and a.status != "uploading":
         # Aynı klip yeniden yüklendi (bağlantı koptu vb.): yeni iş açma
         os.unlink(tmp)
-        return _attempt_out(a)
+        return a
     if a.video_sha256 and a.status in ("valid", "retake_required", "review_required"):
         os.unlink(tmp)
-        raise HTTPException(409, "bu denemenin videosu zaten analiz edildi; yeni çekim için yeni deneme kimliği kullanın")
-
+        err("done", 409, "already_analyzed",
+            "bu denemenin videosu zaten analiz edildi; yeni çekim için yeni deneme kimliği kullanın")
     ext = Path(file.filename or "clip.mp4").suffix.lower() or ".mp4"
     if ext not in (".mp4", ".mov", ".m4v", ".3gp"):
         ext = ".mp4"
@@ -926,7 +930,16 @@ def upload_video(attempt_id: str, file: UploadFile = File(...), c: Ctx = Depends
     a.status = "analyzing"
     db.commit()
     worker.enqueue(a.id)
-    return _attempt_out(a)
+    db.refresh(a)
+    return a
+
+
+@app.put("/v1/attempts/{attempt_id}/video")
+def upload_video(attempt_id: str, file: UploadFile = File(...), c: Ctx = Depends(ctx),
+                 db: Session = Depends(get_db)):
+    a = _get_org_obj(db, Attempt, attempt_id, c)
+    _session(db, a.session_id, c)
+    return _attempt_out(_store_attempt_video(db, a, file))
 
 
 @app.get("/v1/attempts/{attempt_id}")
@@ -1448,3 +1461,304 @@ def link_fo_athlete(body: AthleteLinkIn, c: Ctx = Depends(ctx), db: Session = De
 @app.get("/healthz")
 def healthz():
     return {"ok": True}
+
+
+# ================================================================ FutbolOkulu: çekimi FutbolOkulu uygulamasından başlatma
+#
+# Akış: FutbolOkulu SUNUCUSU entegrasyon anahtarıyla oturum açar ve deneme oluşturur; yanıtta denemeye özel, kısa
+# ömürlü bir yükleme yetkisi (qlup_…) gelir. FutbolOkulu MOBİL uygulaması videoyu yalnız bu yetkiyle yükler ve
+# durumu yine bu yetkiyle sorgulayabilir. Entegrasyon anahtarı mobil uygulamaya hiç verilmez.
+
+_FO_CAP = "/v1/integrations/futbolokulu/capture"
+_PROTOCOL_MEDIA = Path(__file__).with_name("protocol_media")
+UPLOAD_TOKEN_MINUTES = int(os.environ.get("QL_UPLOAD_TOKEN_MINUTES", "60"))
+
+
+def _fo_err(status: int, code: str, msg: str, **extra):
+    return HTTPException(status, {"error": code, "message": msg, **extra})
+
+
+def _reason_messages(test_code: str, version: int) -> dict:
+    p = _PROTOCOL_MEDIA / test_code / f"v{version}" / "instructions.json"
+    if not p.exists():
+        return {}
+    import json as _json
+    return {r["code"]: r for r in _json.loads(p.read_text(encoding="utf-8"))["reasonCodes"]}
+
+
+def _cap_conn(conn: IntegrationConnection, db: Session) -> Organization:
+    org = db.get(Organization, conn.organization_id)
+    if not P.rules(org)["features"].get("futbolokulu"):
+        raise _fo_err(402, "pro_required", "FutbolOkulu bağlantısı Pro sürümde")
+    return org
+
+
+def _ext_athlete(db, conn, athlete_id: str) -> Optional[str]:
+    return db.scalar(select(AthleteMapping.external_id).where(AthleteMapping.connection_id == conn.id,
+                                                              AthleteMapping.athlete_id == athlete_id))
+
+
+def _fo_attempt_out(db, conn_id: Optional[str], a: Attempt, reasons: Optional[dict] = None) -> dict:
+    s = db.get(TestSession, a.session_id)
+    reasons = reasons if reasons is not None else _reason_messages(s.protocol.test_code, s.protocol.version)
+    r = reasons.get(a.reason_code or "", {})
+    m = a.metrics or {}
+    measurement = None
+    if a.status == "valid" and m:
+        measurement = {"metrics": [
+            {"code": "jump_height", "value": m.get("jump_height_cm"), "unit": "cm", "method": "flight_time"},
+            {"code": "flight_time", "value": m.get("flight_time_ms"), "unit": "ms", "method": "video"},
+        ], "qualifier": "manual" if a.source == "manual" else "estimated", "algorithmVersion": a.algorithm_version}
+    ext = db.scalar(select(AthleteMapping.external_id).where(AthleteMapping.athlete_id == a.athlete_id,
+                                                             AthleteMapping.connection_id == conn_id)) if conn_id else None
+    return {"attemptId": a.id, "sessionId": a.session_id, "athleteExternalId": ext, "status": a.status,
+            "capturedAt": _iso(a.captured_at) if a.captured_at else None, "measurement": measurement,
+            "reasonCode": a.reason_code, "action": r.get("action") if a.reason_code else None,
+            "coachMessage": r.get("coachMessage") if a.reason_code else None}
+
+
+def _fo_session_out(db, conn: IntegrationConnection, s: TestSession) -> dict:
+    rules = s.protocol.config["rules"]
+    attempts = list(db.scalars(select(Attempt).where(Attempt.session_id == s.id).order_by(Attempt.captured_at)))
+    results = {r.athlete_id: r for r in db.scalars(select(TestResult).where(TestResult.session_id == s.id))}
+    reasons = _reason_messages(s.protocol.test_code, s.protocol.version)
+    athletes = []
+    for p in s.participants:
+        pa = [a for a in attempts if a.athlete_id == p.athlete_id]
+        used = [a for a in pa if a.status != "cancelled"]
+        valid = sum(a.status == "valid" for a in pa)
+        r = results.get(p.athlete_id)
+        athletes.append({
+            "athleteExternalId": _ext_athlete(db, conn, p.athlete_id),
+            "requiredValidAttempts": rules["required_valid_attempts"], "validAttempts": valid,
+            "attemptsUsed": len(used), "maxAttempts": rules["max_attempts"],
+            "remainingAttempts": max(0, rules["max_attempts"] - len(used)),
+            "complete": valid >= rules["required_valid_attempts"],
+            "attempts": [_fo_attempt_out(db, conn.id, a, reasons) for a in pa],
+            "result": _result_item(db, r, _ext_athlete(db, conn, r.athlete_id), db.scalar(
+                select(TeamMapping.external_id).where(TeamMapping.connection_id == conn.id,
+                                                      TeamMapping.team_id == r.team_id))) if r else None,
+        })
+    team_ext = db.scalar(select(TeamMapping.external_id).where(TeamMapping.connection_id == conn.id,
+                                                               TeamMapping.team_id == s.team_id))
+    return {"sessionId": s.id, "clientSessionId": s.external_ref, "teamExternalId": team_ext,
+            "testCode": s.protocol.test_code, "protocolVersion": s.protocol.version,
+            "sessionDate": s.session_date.isoformat(), "status": s.status, "athletes": athletes}
+
+
+def _fo_session(db, conn, session_id: str) -> TestSession:
+    s = db.get(TestSession, session_id)
+    if not s or s.organization_id != conn.organization_id:
+        raise _fo_err(404, "not_found", "Oturum bulunamadı")
+    return s
+
+
+@app.get("/v1/integrations/futbolokulu/protocols/{test_code}")
+def fo_protocol(test_code: str, version: Optional[int] = None, conn: IntegrationConnection = Depends(integration_conn),
+                db: Session = Depends(get_db)):
+    """Testin sürümlü çekim talimatları; medya adresleri mutlak değil, bu uç noktaya görelidir."""
+    import json as _json
+    q = select(ProtocolVersion).where(ProtocolVersion.test_code == test_code)
+    if version:
+        q = q.where(ProtocolVersion.version == version)
+    pv = db.scalar(q.order_by(ProtocolVersion.version.desc()))
+    p = _PROTOCOL_MEDIA / test_code / f"v{pv.version}" / "instructions.json" if pv else None
+    if not p or not p.exists():
+        raise _fo_err(404, "not_found", "Bu test için çekim talimatı yok")
+    d = _json.loads(p.read_text(encoding="utf-8"))
+    for m in d.get("media", []):
+        m["url"] = f"/v1/integrations/futbolokulu/protocols/{test_code}/v{pv.version}/media/{m['path']}"
+    return d
+
+
+@app.get("/v1/integrations/futbolokulu/protocols/{test_code}/v{version}/media/{name}")
+def fo_protocol_media(test_code: str, version: int, name: str, conn: IntegrationConnection = Depends(integration_conn)):
+    base = (_PROTOCOL_MEDIA / test_code / f"v{version}").resolve()
+    f = (base / name).resolve()
+    if f.parent != base or not f.is_file() or f.suffix not in (".svg", ".png", ".mp4", ".webm", ".json"):
+        raise _fo_err(404, "not_found", "Medya bulunamadı")
+    types = {".svg": "image/svg+xml", ".png": "image/png", ".mp4": "video/mp4", ".webm": "video/webm", ".json": "application/json"}
+    return FileResponse(f, media_type=types[f.suffix], headers={"Cache-Control": "public, max-age=86400"})
+
+
+class FoSessionIn(BaseModel):
+    clientSessionId: str = Field(min_length=4, max_length=120)
+    teamExternalId: str
+    athleteExternalIds: list[str] = Field(min_length=1, max_length=60)
+    testCode: str = "cmj"
+    sessionDate: Optional[date] = None
+    coachEmail: Optional[str] = None
+
+
+@app.post(_FO_CAP + "/sessions")
+def fo_open_session(body: FoSessionIn, conn: IntegrationConnection = Depends(integration_conn),
+                    db: Session = Depends(get_db)):
+    """İdempotent: aynı clientSessionId ile tekrar çağrı aynı oturumu döndürür (yeni oturum açmaz)."""
+    from fastapi.responses import JSONResponse
+    org = _cap_conn(conn, db)
+    existing = db.scalar(select(TestSession).where(TestSession.organization_id == org.id,
+                                                   TestSession.external_ref == body.clientSessionId))
+    if existing:
+        return JSONResponse(_fo_session_out(db, conn, existing), status_code=200)
+    allowed = P.rules(org)["tests"]
+    if allowed is not None and body.testCode not in allowed:
+        raise _fo_err(402, "test_not_in_plan", "Bu test kulübün sürümünde yok")
+    pv = db.scalar(select(ProtocolVersion).where(ProtocolVersion.test_code == body.testCode)
+                   .order_by(ProtocolVersion.version.desc()))
+    if not pv:
+        raise _fo_err(400, "unknown_test", "Bilinmeyen test kodu")
+    tm = db.scalar(select(TeamMapping).where(TeamMapping.connection_id == conn.id, TeamMapping.external_id == body.teamExternalId))
+    if not tm:
+        raise _fo_err(422, "team_not_mapped", "Takım Quadra Lab'de eşlenmemiş; önce kadro çekimi yapılmalı")
+    roster = {a.id for a in _roster(db, tm.team_id)}
+    maps = {m.external_id: m.athlete_id for m in db.scalars(select(AthleteMapping).where(
+        AthleteMapping.connection_id == conn.id, AthleteMapping.external_id.in_(body.athleteExternalIds)))}
+    errors = []
+    athletes = []
+    for i, ext in enumerate(dict.fromkeys(body.athleteExternalIds)):
+        aid = maps.get(ext)
+        if not aid:
+            errors.append({"athleteExternalId": ext, "error": "athlete_not_mapped"}); continue
+        if aid not in roster:
+            errors.append({"athleteExternalId": ext, "error": "athlete_not_in_team"}); continue
+        a = db.get(Athlete, aid)
+        if a.consent_withdrawn_at:
+            errors.append({"athleteExternalId": ext, "error": "consent_withdrawn"}); continue
+        athletes.append(a)
+    if errors:
+        raise _fo_err(422, "athletes_rejected", "Bazı sporcularla oturum açılamaz; oturum açılmadı", errors=errors)
+    coach = None
+    if body.coachEmail:
+        u = db.scalar(select(User).where(User.email == body.coachEmail.strip().lower()))
+        m = db.scalar(select(Membership).where(Membership.user_id == u.id, Membership.organization_id == org.id)) if u else None
+        if m and (m.role == "admin" or tm.team_id in (m.team_ids or [])):
+            coach = u
+    if coach is None:
+        coach = db.get(User, conn.authorized_by) if conn.authorized_by else None
+    if coach is None:
+        m = db.scalar(select(Membership).where(Membership.organization_id == org.id, Membership.role == "admin"))
+        coach = db.get(User, m.user_id) if m else None
+    if coach is None:
+        raise _fo_err(409, "no_coach", "Kulüpte oturumu üstlenecek Quadra Lab kullanıcısı yok")
+    s = TestSession(organization_id=org.id, team_id=tm.team_id, coach_id=coach.id, protocol_id=pv.id,
+                    session_date=body.sessionDate or date.today(), external_ref=body.clientSessionId,
+                    connection_id=conn.id)
+    for i, a in enumerate(athletes):
+        s.participants.append(SessionParticipant(athlete_id=a.id, position=i))
+    db.add(s)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+    s = db.scalar(select(TestSession).where(TestSession.organization_id == org.id,
+                                            TestSession.external_ref == body.clientSessionId)) or s
+    return JSONResponse(_fo_session_out(db, conn, s), status_code=201)
+
+
+@app.get(_FO_CAP + "/sessions/{session_id}")
+def fo_get_session(session_id: str, conn: IntegrationConnection = Depends(integration_conn), db: Session = Depends(get_db)):
+    return _fo_session_out(db, conn, _fo_session(db, conn, session_id))
+
+
+@app.post(_FO_CAP + "/sessions/{session_id}/close")
+def fo_close_session(session_id: str, conn: IntegrationConnection = Depends(integration_conn), db: Session = Depends(get_db)):
+    s = _fo_session(db, conn, session_id)
+    s.status = "closed"
+    db.commit()
+    return _fo_session_out(db, conn, s)
+
+
+class FoAttemptIn(BaseModel):
+    attemptId: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    athleteExternalId: str
+    capturedAt: Optional[datetime] = None
+    device: Optional[dict] = None
+
+
+def _issue_upload_token(a: Attempt) -> dict:
+    tok = "qlup_" + secrets.token_urlsafe(24)
+    a.upload_token_hash = token_hash(tok)
+    exp = datetime.now(timezone.utc) + timedelta(minutes=UPLOAD_TOKEN_MINUTES)
+    a.upload_token_expires_at = exp
+    return {"method": "PUT", "url": f"{_FO_CAP}/uploads/{a.id}", "field": "file", "token": tok,
+            "expiresAt": _iso(exp), "maxBytes": MAX_UPLOAD_BYTES, "containers": ["mp4", "mov"]}
+
+
+@app.post(_FO_CAP + "/sessions/{session_id}/attempts")
+def fo_create_attempt(session_id: str, body: FoAttemptIn, conn: IntegrationConnection = Depends(integration_conn),
+                      db: Session = Depends(get_db)):
+    """İdempotent: aynı attemptId ile tekrar çağrı aynı denemeyi döndürür. Video henüz yüklenmediyse yeni
+    bir yükleme yetkisi verilir (öncekiler geçersiz olur)."""
+    from fastapi.responses import JSONResponse
+    _cap_conn(conn, db)
+    s = _fo_session(db, conn, session_id)
+    aid = db.scalar(select(AthleteMapping.athlete_id).where(AthleteMapping.connection_id == conn.id,
+                                                            AthleteMapping.external_id == body.athleteExternalId))
+    existing = db.get(Attempt, body.attemptId)
+    if existing:
+        if existing.session_id != s.id or existing.athlete_id != aid:
+            raise _fo_err(409, "attempt_id_conflict", "Bu attemptId başka bir oturum veya sporcu için kullanılmış")
+        out = _fo_attempt_out(db, conn.id, existing)
+        if existing.status == "uploading":
+            out["upload"] = _issue_upload_token(existing)
+            db.commit()
+        return JSONResponse(out, status_code=200)
+    if not aid or not any(p.athlete_id == aid for p in s.participants):
+        raise _fo_err(422, "athlete_not_in_session", "Sporcu bu oturumda değil")
+    if s.status != "open":
+        raise _fo_err(409, "session_closed", "Oturum kapalı")
+    ath = db.get(Athlete, aid)
+    if ath.consent_withdrawn_at:
+        raise _fo_err(409, "consent_withdrawn", "Sporcunun ölçüm onayı geri çekilmiş")
+    rules = s.protocol.config["rules"]
+    used = db.scalar(select(func.count()).select_from(Attempt).where(
+        Attempt.session_id == s.id, Attempt.athlete_id == aid, Attempt.status != "cancelled")) or 0
+    if used >= rules["max_attempts"]:
+        raise _fo_err(409, "attempt_limit_reached", f"Bu sporcu için oturumda en fazla {rules['max_attempts']} deneme")
+    a = Attempt(id=body.attemptId, organization_id=s.organization_id, session_id=s.id, athlete_id=aid,
+                protocol_id=s.protocol_id, device=body.device, captured_at=body.capturedAt or utcnow(), status="uploading")
+    db.add(a)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise _fo_err(409, "attempt_id_conflict", "Bu attemptId kullanımda")
+    out = _fo_attempt_out(db, conn.id, a)
+    out["upload"] = _issue_upload_token(a)
+    db.commit()
+    return JSONResponse(out, status_code=201)
+
+
+def _attempt_access(db, attempt_id: str, authorization: str) -> tuple[Attempt, Optional[str]]:
+    """Entegrasyon anahtarı (FutbolOkulu sunucusu) veya denemeye özel yükleme yetkisi (mobil uygulama)."""
+    if not authorization.startswith("Bearer "):
+        raise _fo_err(401, "missing_key", "Authorization: Bearer <anahtar> gerekli")
+    raw = authorization[7:]
+    a = db.get(Attempt, attempt_id)
+    if raw.startswith("qlup_"):
+        if not a or a.upload_token_hash != token_hash(raw):
+            raise _fo_err(401, "invalid_upload_token", "Yükleme yetkisi geçersiz veya yenilenmiş")
+        exp = a.upload_token_expires_at
+        if exp is not None and (exp if exp.tzinfo else exp.replace(tzinfo=timezone.utc)) < datetime.now(timezone.utc):
+            raise _fo_err(401, "upload_token_expired", "Yükleme yetkisinin süresi doldu; denemeyi aynı attemptId ile yeniden oluşturun")
+        s = db.get(TestSession, a.session_id)
+        _rate_limit("up:" + a.id)
+        return a, s.connection_id
+    conn = integration_conn(authorization, db)
+    if not a or a.organization_id != conn.organization_id:
+        raise _fo_err(404, "not_found", "Deneme bulunamadı")
+    return a, conn.id
+
+
+@app.put(_FO_CAP + "/uploads/{attempt_id}")
+def fo_upload(attempt_id: str, file: UploadFile = File(...), authorization: str = Header(default=""),
+              db: Session = Depends(get_db)):
+    """Videoyu yükler ve analizi başlatır. Aynı dosya tekrar gönderilirse yeni analiz açılmaz."""
+    a, conn_id = _attempt_access(db, attempt_id, authorization)
+    return _fo_attempt_out(db, conn_id, _store_attempt_video(db, a, file, fo=True))
+
+
+@app.get(_FO_CAP + "/attempts/{attempt_id}")
+def fo_attempt(attempt_id: str, authorization: str = Header(default=""), db: Session = Depends(get_db)):
+    a, conn_id = _attempt_access(db, attempt_id, authorization)
+    return _fo_attempt_out(db, conn_id, a)

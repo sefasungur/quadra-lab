@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" font-family="Inter, Arial, sans-serif">
+<title>Quadra Lab · CMJ kamera yerleşimi (protokol cmj v1)</title>
+<rect width="640" height="400" fill="#14121A"/>
+<text x="24" y="36" fill="#E9E6F0" font-size="18" font-weight="700">CMJ · kamera yerleşimi</text>
+<text x="24" y="58" fill="#8B8698" font-size="13">Yandan, sabit, ayak hizasında · 2–3 m · yatay çekim</text>
+<!-- zemin -->
+<rect x="24" y="320" width="592" height="2" fill="#B57BC0" opacity="0.6"/>
+<!-- telefon ve sehpa -->
+<g transform="translate(92 0)">
+  <line x1="0" y1="320" x2="-14" y2="300" stroke="#8B8698" stroke-width="3" stroke-linecap="round"/>
+  <line x1="0" y1="320" x2="14" y2="300" stroke="#8B8698" stroke-width="3" stroke-linecap="round"/>
+  <line x1="0" y1="300" x2="0" y2="292" stroke="#8B8698" stroke-width="3"/>
+  <rect x="-16" y="272" width="32" height="20" rx="4" fill="#E9E6F0"/>
+  <circle cx="11" cy="282" r="3.5" fill="#14121A"/>
+</g>
+<!-- görüş alanı -->
+<path d="M106 282 L520 120 L520 330 Z" fill="#B57BC0" opacity="0.12"/>
+<line x1="106" y1="282" x2="520" y2="120" stroke="#B57BC0" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.8"/>
+<line x1="106" y1="282" x2="520" y2="330" stroke="#B57BC0" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.8"/>
+<!-- sporcu (eller belde, yandan) -->
+<g transform="translate(420 0)" stroke-linecap="round">
+  <line x1="0" y1="232" x2="-6" y2="276" stroke="#8B8698" stroke-width="13"/>
+  <line x1="-6" y1="276" x2="-4" y2="318" stroke="#8B8698" stroke-width="11"/>
+  <line x1="2" y1="232" x2="4" y2="276" stroke="#E9E6F0" stroke-width="13"/>
+  <line x1="4" y1="276" x2="2" y2="318" stroke="#E9E6F0" stroke-width="11"/>
+  <line x1="-4" y1="319" x2="14" y2="319" stroke="#B57BC0" stroke-width="7"/>
+  <line x1="2" y1="232" x2="0" y2="176" stroke="#E9E6F0" stroke-width="17"/>
+  <circle cx="0" cy="160" r="11" fill="#E9E6F0"/>
+  <line x1="0" y1="182" x2="-16" y2="204" stroke="#E9E6F0" stroke-width="9"/>
+  <line x1="-16" y1="204" x2="-4" y2="226" stroke="#E9E6F0" stroke-width="8"/>
+  <circle cx="2" cy="232" r="4" fill="#B57BC0"/>
+</g>
+<!-- kadraj: ayaklar ve kalça -->
+<rect x="372" y="214" width="100" height="116" rx="8" fill="none" stroke="#74B993" stroke-width="2"/>
+<text x="480" y="232" fill="#74B993" font-size="12" font-weight="700">Ayaklar ve kalça</text>
+<text x="480" y="248" fill="#74B993" font-size="12">her an kadrajda</text>
+<!-- mesafe -->
+<line x1="92" y1="350" x2="420" y2="350" stroke="#E9E6F0" stroke-width="1.5"/>
+<path d="M92 350 l8 -5 v10 z M420 350 l-8 -5 v10 z" fill="#E9E6F0"/>
+<text x="256" y="372" fill="#E9E6F0" font-size="14" font-weight="700" text-anchor="middle">2–3 m</text>
+<!-- yükseklik -->
+<text x="52" y="226" fill="#8B8698" font-size="12" text-anchor="middle">ayak</text>
+<text x="52" y="240" fill="#8B8698" font-size="12" text-anchor="middle">hizası</text>
+<text x="52" y="254" fill="#8B8698" font-size="12" text-anchor="middle">10–30 cm</text>
+<!-- notlar -->
+<g fill="#C9C5D3" font-size="12.5">
+  <text x="24" y="92">• Telefon yatay, sabit (sehpa veya zemin); çekim sırasında dokunmayın.</text>
+  <text x="24" y="110">• Sporcu kameraya yan durur (profilden görünür); kalkış ve iniş aynı noktada.</text>
+  <text x="24" y="128">• En az 60 fps, tercihen 120 veya 240 fps; iyi ışık, sade arka plan.</text>
+</g>
+</svg>

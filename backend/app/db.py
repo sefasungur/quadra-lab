@@ -44,6 +44,11 @@ def init_db():
     from . import models  # noqa: F401
     Base.metadata.create_all(engine)
     _add_missing_columns()
+    from sqlalchemy import text
+    with engine.begin() as cx:
+        # FutbolOkulu'nun açtığı oturum aynı istemci kimliğiyle ikinci kez oluşmasın
+        cx.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ux_sessions_external_ref "
+                        "ON test_sessions (organization_id, external_ref)"))
 
 
 # Pilot için basit şema güncellemesi: sonradan eklenen boş bırakılabilir sütunlar
@@ -55,6 +60,8 @@ _LATE_COLUMNS = {
               "avatar_sha256": "VARCHAR(64)", "avatar_type": "VARCHAR(40)"},
     "athletes": {"consent_withdrawn_at": "DATETIME"},
     "test_results": {"revoke_reason": "VARCHAR(40)"},
+    "test_sessions": {"external_ref": "VARCHAR(120)", "connection_id": "VARCHAR(40)"},
+    "attempts": {"upload_token_hash": "VARCHAR(64)", "upload_token_expires_at": "DATETIME"},
     "integration_connections": {"remote_base_url": "VARCHAR(300)", "remote_token": "VARCHAR(500)",
                                 "last_sync_at": "DATETIME", "last_sync_summary": "JSON"},
 }

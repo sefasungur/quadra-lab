@@ -142,6 +142,16 @@ def setup(db: Session) -> tuple[Organization, str]:
     return org, tok
 
 
+def ensure(db: Session) -> tuple[Organization, str]:
+    """Testler için: deneme kulübü yoksa kurar, varsa yeni anahtar üretir."""
+    org = _sandbox(db)
+    if org is None:
+        return setup(db)
+    tok = _new_key(db, org, db.scalar(select(User).where(User.email == SYSTEM_EMAIL)))
+    db.commit()
+    return org, tok
+
+
 def info(db: Session, org: Organization) -> dict:
     conn = db.scalar(select(IntegrationConnection).where(IntegrationConnection.organization_id == org.id))
     mapped = {m.athlete_id: m.external_id for m in db.scalars(select(AthleteMapping).where(AthleteMapping.connection_id == conn.id))}
