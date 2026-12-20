@@ -885,7 +885,7 @@ def create_attempt(body: AttemptIn, c: Ctx = Depends(ctx), db: Session = Depends
     return _attempt_out(a)
 
 
-def _store_attempt_video(db: Session, a: Attempt, file: UploadFile, fo: bool = False) -> Attempt:
+def _store_attempt_video(db: Session, a: Attempt, file: UploadFile, fo: bool = False, simulate=None) -> Attempt:
     """Denemenin videosunu kaydeder ve analizi başlatır. Aynı klip yeniden yüklenirse yeni iş açmaz."""
     def err(code, status, key, msg):
         raise HTTPException(status, {"error": key, "message": msg} if fo or key in ("attempt_cancelled",) else msg)
@@ -929,6 +929,12 @@ def _store_attempt_video(db: Session, a: Attempt, file: UploadFile, fo: bool = F
     a.video_sha256 = sha
     a.status = "analyzing"
     db.commit()
+    if simulate is not None:
+        # Yalnız deneme kulübü: gerçek analiz yerine istenen sonuç uygulanır
+        from .services import apply_analysis
+        apply_analysis(db, a, simulate)
+        db.commit()
+        return a
     worker.enqueue(a.id)
     db.refresh(a)
     return a
@@ -1752,10 +1758,34 @@ def _attempt_access(db, attempt_id: str, authorization: str) -> tuple[Attempt, O
 
 @app.put(_FO_CAP + "/uploads/{attempt_id}")
 def fo_upload(attempt_id: str, file: UploadFile = File(...), authorization: str = Header(default=""),
-              db: Session = Depends(get_db)):
+              x_quadra_simulate: Optional[str] = Header(default=None), db: Session = Depends(get_db)):
     """Videoyu yükler ve analizi başlatır. Aynı dosya tekrar gönderilirse yeni analiz açılmaz."""
     a, conn_id = _attempt_access(db, attempt_id, authorization)
-    return _fo_attempt_out(db, conn_id, _store_attempt_video(db, a, file, fo=True))
+    sim = None
+    if x_quadra_simulate:
+        if not db.get(Organization, a.organization_id).sandbox:
+            raise _fo_err(403, "not_sandbox", "Benzetim yalnız deneme kulübünde çalışır")
+        sim = _simulated_result(x_quadra_simulate)
+    return _fo_attempt_out(db, conn_id, _store_attempt_video(db, a, file, fo=True, simulate=sim))
+
+
+def _simulated_result(spec: str):
+    """Deneme kulübü için: 'valid:31.5' (cm) veya bir neden kodu, ör. 'feet_out_of_frame'."""
+    from .analysis.cmj import CmjResult
+    import math
+    spec = spec.strip()
+    if spec.startswith("valid:"):
+        try:
+            cm = float(spec[6:])
+        except ValueError:
+            raise _fo_err(400, "invalid_simulation", "valid:<cm> biçiminde olmalı")
+        ft = math.sqrt(8 * cm / 100 / 9.81) * 1000
+        return CmjResult(True, None, flight_time_ms=round(ft, 1), jump_height_cm=round(cm, 1),
+                         takeoff_ms=1000, landing_ms=1000 + ft, quality={"fps": 120, "simulated": True})
+    allowed = set(_reason_messages("cmj", 1)) - {"analysis_error", "coach_invalidated", "consent_withdrawn"}
+    if spec not in allowed:
+        raise _fo_err(400, "invalid_simulation", f"Desteklenen değerler: valid:<cm>, {', '.join(sorted(allowed))}")
+    return CmjResult(False, spec, quality={"fps": 120, "simulated": True})
 
 
 @app.get(_FO_CAP + "/attempts/{attempt_id}")

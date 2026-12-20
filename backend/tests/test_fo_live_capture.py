@@ -132,3 +132,17 @@ def test_capture_flow(fo):
     assert closed["status"] == "closed"
     assert c.post(f"/v1/integrations/futbolokulu/capture/sessions/{sid}/attempts", headers=h,
                   json={"attemptId": "att-" + uuid.uuid4().hex[:12], "athleteExternalId": "fo-athlete-954"}).json()["error"] == "session_closed"
+
+
+def test_sandbox_simulation(fo):
+    c, h = fo
+    s = c.post("/v1/integrations/futbolokulu/capture/sessions", headers=h, json={
+        "clientSessionId": "sim-" + uuid.uuid4().hex[:8], "teamExternalId": "fo-team-84", "athleteExternalIds": ["fo-athlete-955"]}).json()
+    out = []
+    for spec in ("landing_not_in_frame", "valid:33.4"):
+        a = c.post(f"/v1/integrations/futbolokulu/capture/sessions/{s['sessionId']}/attempts", headers=h,
+                   json={"attemptId": "sim-" + uuid.uuid4().hex[:12], "athleteExternalId": "fo-athlete-955"}).json()
+        out.append(c.put(a["upload"]["url"], headers={"Authorization": "Bearer " + a["upload"]["token"], "X-Quadra-Simulate": spec},
+                         files={"file": ("a.mp4", mp4("anything"), "video/mp4")}).json())
+    assert out[0]["status"] == "retake_required" and out[0]["reasonCode"] == "landing_not_in_frame"
+    assert out[1]["status"] == "valid" and out[1]["measurement"]["metrics"][0]["value"] == 33.4
