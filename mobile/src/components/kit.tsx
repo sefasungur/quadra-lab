@@ -16,24 +16,20 @@ export function TopBar({ title, subtitle }: { title: string; subtitle?: string }
   const insets = useSafeAreaInsets();
   const initials = (me?.name ?? '?').split(' ').map((x) => x[0]).slice(0, 2).join('');
   return (
-    <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <Pressable onPress={() => router.push('/profile')} style={{ borderRadius: 22 }}>
-        <LinearGradient colors={[C.lime, C.cyan]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: 38, height: 38, borderRadius: 19, padding: 2 }}>
-          <View style={{ flex: 1, borderRadius: 17, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: C.text, fontWeight: '800', fontSize: 13 }}>{initials}</Text>
-          </View>
-        </LinearGradient>
-      </Pressable>
+    <View style={{ paddingTop: insets.top + 10, paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12,
+      backgroundColor: C.bg, borderBottomWidth: 1, borderColor: C.lineSoft }}>
+      <ClubLogo size={36} radius={10} />
       <View style={{ flex: 1 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <ClubLogo size={16} radius={4} />
-          <Text style={{ color: C.muted, fontSize: 12.5, flexShrink: 1 }} numberOfLines={1}>{subtitle ?? me?.organization.name}</Text>
-        </View>
-        <Text style={{ color: C.text, fontSize: 19, fontWeight: '800', letterSpacing: -0.3 }} numberOfLines={1}>{title}</Text>
+        <Text style={{ color: C.muted, fontSize: 12, fontWeight: '600' }} numberOfLines={1}>{subtitle ?? me?.organization.name}</Text>
+        <Text style={{ color: C.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.4 }} numberOfLines={1}>{title}</Text>
       </View>
-      <Pressable onPress={() => router.push('/profile')} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: C.glass, borderWidth: 1, borderColor: C.lineSoft, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name="bell" size={18} color={C.text} />
-        <View style={{ position: 'absolute', top: 9, right: 10, width: 7, height: 7, borderRadius: 4, backgroundColor: C.lime }} />
+      <Pressable onPress={() => router.push('/profile')} accessibilityLabel="Bildirimler"
+        style={{ width: 36, height: 36, borderRadius: 10, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name="bell" size={17} color={C.muted2} />
+      </Pressable>
+      <Pressable onPress={() => router.push('/profile')} accessibilityLabel="Profil"
+        style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>{initials}</Text>
       </Pressable>
     </View>
   );
@@ -41,7 +37,7 @@ export function TopBar({ title, subtitle }: { title: string; subtitle?: string }
 
 export function Glass({ children, style, onPress, active }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void; active?: boolean }) {
   const base: StyleProp<ViewStyle> = [{
-    backgroundColor: C.surface, borderRadius: 18, borderWidth: 1, borderColor: active ? alpha(C.lime, 0.55) : C.lineSoft,
+    backgroundColor: C.surface, borderRadius: 14, borderWidth: 1, borderColor: active ? alpha(C.lime, 0.6) : C.line,
     padding: 14, overflow: 'hidden',
   }, active ? glow(C.lime, 16, 0.25) : null, style];
   if (!onPress) return <View style={base}>{children}</View>;
@@ -105,8 +101,8 @@ export function Delta({ value, unit = 'cm' }: { value: number | null | undefined
   if (value == null) return <Text style={{ color: C.faint, fontSize: 12.5 }}>–</Text>;
   const up = value >= 0;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, backgroundColor: up ? C.limeSoft : alpha(C.danger, 0.12) }}>
-      <Text style={{ color: up ? C.lime : C.danger, fontSize: 12, fontWeight: '800' }}>{up ? '▲' : '▼'} {Math.abs(value).toFixed(1).replace('.', ',')} {unit}</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, backgroundColor: up ? alpha(C.ok, 0.13) : alpha(C.danger, 0.12) }}>
+      <Text style={{ color: up ? C.ok : C.danger, fontSize: 12, fontWeight: '800' }}>{up ? '▲' : '▼'} {Math.abs(value).toFixed(1).replace('.', ',')} {unit}</Text>
     </View>
   );
 }
@@ -121,12 +117,6 @@ export function TabScroll({ children }: { children: React.ReactNode }) {
 
 /** Arka plan ışığı: üstte çok hafif bir renk geçişi; içeriğin önüne geçmez. */
 export function Aura() {
-  return (
-    <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 320 }}>
-      <LinearGradient colors={[alpha(C.cyan, C.auraB), alpha(C.cyan, 0)]} start={{ x: 0.1, y: 0 }} end={{ x: 0.1, y: 1 }}
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 320 }} />
-      <LinearGradient colors={[alpha(C.lime, C.auraB), alpha(C.lime, 0)]} start={{ x: 0.9, y: 0 }} end={{ x: 0.9, y: 1 }}
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 200 }} />
-    </View>
-  );
+  // Sade tasarım: arka plan hâlesi yok.
+  return null;
 }

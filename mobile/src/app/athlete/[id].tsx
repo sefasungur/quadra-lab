@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -45,14 +44,12 @@ export default function AthleteScreen() {
         {/* Kimlik */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <View style={[{ borderRadius: 18 }, glow(C.lime, 14, C.scheme === 'dark' ? 0.3 : 0.15)]}>
-            <LinearGradient colors={[C.lime, C.cyan]} style={{ width: 56, height: 56, borderRadius: 18, padding: 2 }}>
-              <View style={{ flex: 1, borderRadius: 16, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ color: C.text, fontSize: 19, fontWeight: '900' }}>{ini}</Text>
-              </View>
-            </LinearGradient>
+            <View style={{ width: 56, height: 56, borderRadius: 16, backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: '#FFFFFF', fontSize: 19, fontWeight: '800' }}>{ini}</Text>
+            </View>
             {p.athlete.jersey_number != null && (
-              <View style={{ position: 'absolute', right: -6, bottom: -6, minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 5, backgroundColor: C.lime, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: C.bg }}>
-                <Text style={{ color: C.limeInk, fontWeight: '900', fontSize: 12 }}>{p.athlete.jersey_number}</Text>
+              <View style={{ position: 'absolute', right: -6, bottom: -6, minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 5, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: C.bg }}>
+                <Text style={{ color: C.text, fontWeight: '900', fontSize: 12 }}>{p.athlete.jersey_number}</Text>
               </View>
             )}
           </View>

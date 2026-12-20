@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { Tabs, useRouter } from 'expo-router';
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -32,14 +31,14 @@ function TabBar({ state, navigateToTab }: { state: { index: number; routes: { ke
   };
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: Math.max(insets.bottom, 10), paddingHorizontal: 12 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: alpha(C.surface, 0.96), borderRadius: 22, borderWidth: 1, borderColor: C.lineSoft, paddingHorizontal: 4, height: 62, ...glow('#000', 24, C.scheme === 'dark' ? 0.6 : 0.12) }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.surface, borderRadius: 18, borderWidth: 1, borderColor: C.line, paddingHorizontal: 4, height: 62 }}>
         {routes.slice(0, 2).map(item)}
         <View style={{ width: 72, alignItems: 'center' }}>
           <Pressable onPress={() => router.push('/test/cmj')} accessibilityLabel="Hızlı CMJ testi"
             style={({ pressed }) => [{ marginTop: -30, borderRadius: 28, ...glow(C.lime, 14, C.scheme === 'dark' ? 0.5 : 0.25) }, pressed && { transform: [{ scale: 0.95 }] }]}>
-            <LinearGradient colors={[C.lime, C.lime]} style={{ width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: C.bg }}>
-              <Icon name="bolt" size={26} color={C.limeInk} strokeWidth={2.2} />
-            </LinearGradient>
+            <View style={{ width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: C.purple, borderWidth: 4, borderColor: C.bg }}>
+              <Icon name="bolt" size={24} color="#FFFFFF" strokeWidth={2.2} />
+            </View>
           </Pressable>
           <Text style={{ color: C.muted, fontSize: 11, fontWeight: '600', marginTop: 3 }}>Hızlı test</Text>
         </View>

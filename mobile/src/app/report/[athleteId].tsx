@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, Text, View } from 'react-native';
@@ -236,7 +235,7 @@ function Generating() {
     <Glass style={{ alignItems: 'center', gap: 16, paddingVertical: 30 }}>
       <View style={{ width: 76, height: 76, alignItems: 'center', justifyContent: 'center' }}>
         <Animated.View style={{ position: 'absolute', width: 76, height: 76, transform: [{ rotate }] }}>
-          <LinearGradient colors={[C.lime, C.cyan, alpha(C.purple, 0)]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1, borderRadius: 38 }} />
+          <View style={{ flex: 1, borderRadius: 38, borderWidth: 3, borderColor: C.limeSoft, borderTopColor: C.lime }} />
         </Animated.View>
         <View style={{ width: 66, height: 66, borderRadius: 33, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="sparkle" size={30} color={C.lime} />

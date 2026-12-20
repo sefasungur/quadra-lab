@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { Image, Text, View } from 'react-native';
 
@@ -19,9 +18,8 @@ export function ClubLogo({ size = 40, radius }: { size?: number; radius?: number
   const name = me?.organization.name ?? '';
   const ini = name.split(/\s+/).filter((w) => w.length > 2 || /^[A-ZÇĞİÖŞÜ]/.test(w)).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   return (
-    <LinearGradient colors={[C.purple, '#3B1350']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-      style={{ width: size, height: size, borderRadius: r, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: alpha(C.purpleSoft, 0.4) }}>
+    <View style={{ width: size, height: size, borderRadius: r, alignItems: 'center', justifyContent: 'center', backgroundColor: C.purple }}>
       <Text style={{ color: '#fff', fontWeight: '900', fontSize: size * 0.36, letterSpacing: 0.5 }}>{ini || 'Q'}</Text>
-    </LinearGradient>
+    </View>
   );
 }

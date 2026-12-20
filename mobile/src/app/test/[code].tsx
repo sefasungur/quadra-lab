@@ -43,7 +43,7 @@ export default function TestDetail() {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScrollView contentContainerStyle={{ paddingBottom: 140 }}>
-        <LinearGradient colors={t.active ? [alpha(C.purple, 0.55), alpha(C.bg, 1)] : [alpha(C.muted, 0.25), alpha(C.bg, 1)]}
+        <LinearGradient colors={[C.surface, C.bg]}
           style={{ paddingTop: insets.top + 8, paddingHorizontal: 18, paddingBottom: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Pressable onPress={() => router.back()} style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: C.lineSoft }}>

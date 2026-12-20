@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native';
@@ -92,10 +91,9 @@ export default function Pro() {
       <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 92, gap: 12, paddingBottom: 40 }}>
         <View style={{ alignItems: 'center', gap: 6 }}>
           <View style={[{ borderRadius: 22 }, glow(C.purple, 22, 0.45)]}>
-            <LinearGradient colors={[C.purple, C.cyan]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-              style={{ width: 60, height: 60, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ width: 60, height: 60, borderRadius: 18, backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="crown" size={30} color="#fff" />
-            </LinearGradient>
+            </View>
           </View>
           <Text style={{ color: C.text, fontSize: 24, fontWeight: '900', letterSpacing: -0.4 }}>Quadra Lab Pro</Text>
           <Text style={{ color: C.muted, textAlign: 'center', maxWidth: 300 }}>

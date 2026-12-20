@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
@@ -107,12 +106,11 @@ export default function TestsHome() {
 function TestTile({ t, width, onPress }: { t: LiveTest; width: number; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [{ width, borderRadius: 16, overflow: 'hidden', borderWidth: 1,
-      borderColor: t.active ? alpha(C.lime, 0.5) : C.lineSoft, backgroundColor: C.surface,
-      opacity: t.active ? 1 : 0.62 }, t.active && glow(C.lime, 14, 0.22), pressed && { transform: [{ scale: 0.97 }] }]}>
-      <LinearGradient colors={t.active ? [alpha(C.lime, 0.16), alpha(C.surface, 0)] : [C.glass, alpha(C.surface, 0)]}
-        style={{ alignItems: 'center', paddingTop: 4 }}>
+      borderColor: t.active ? alpha(C.lime, 0.55) : C.line, backgroundColor: C.surface,
+      opacity: t.active ? 1 : 0.7 }, pressed && { transform: [{ scale: 0.98 }] }]}>
+      <View style={{ alignItems: 'center', paddingTop: 4, backgroundColor: t.active ? C.limeSoft : C.surface2 }}>
         <MotionFigure motion={t.motion} size={width * 0.72} playing={t.active} dim={!t.active} />
-      </LinearGradient>
+      </View>
       <View style={{ padding: 9, paddingTop: 2, gap: 2 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ color: t.active ? C.lime : C.faint, fontSize: 10.5, fontWeight: '800', letterSpacing: 0.3 }} numberOfLines={1}>{t.category.toLocaleUpperCase('tr')}</Text>

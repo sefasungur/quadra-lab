@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -33,11 +32,11 @@ export default function Profile() {
       <ScrollView contentContainerStyle={{ padding: 18, paddingTop: 96, gap: 14, paddingBottom: 40 }}>
         <View style={{ alignItems: 'center', gap: 8 }}>
           <View style={[{ borderRadius: 52 }, glow(C.lime, 24, 0.35)]}>
-            <LinearGradient colors={[C.lime, C.cyan]} style={{ width: 104, height: 104, borderRadius: 52, padding: 3 }}>
-              <View style={{ flex: 1, borderRadius: 49, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ color: C.text, fontSize: 34, fontWeight: '900' }}>{initials}</Text>
+            <View style={{ width: 96, height: 96, borderRadius: 48, padding: 0 }}>
+              <View style={{ flex: 1, borderRadius: 48, backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: '#FFFFFF', fontSize: 32, fontWeight: '800' }}>{initials}</Text>
               </View>
-            </LinearGradient>
+            </View>
           </View>
           <Text style={{ color: C.text, fontSize: 24, fontWeight: '900', letterSpacing: -0.4, marginTop: 6 }}>{me?.name}</Text>
           {me?.title ? <Text style={{ color: C.lime, fontWeight: '700' }}>{me.title}</Text> : null}
@@ -62,11 +61,10 @@ export default function Profile() {
           ) : admin ? <Icon name="chevron" size={18} color={C.muted} /> : null}
         </Glass>
 
-        <Glass onPress={() => router.push('/pro')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, borderColor: alpha(C.purple, 0.45) }}>
-          <LinearGradient colors={[C.purple, C.cyan]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-            style={{ width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}>
+        <Glass onPress={() => router.push('/pro')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, }}>
+          <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="crown" size={20} color="#fff" />
-          </LinearGradient>
+          </View>
           <View style={{ flex: 1 }}>
             <Text style={{ color: C.text, fontWeight: '900', fontSize: 15.5 }}>{isPro ? 'Pro' : 'Ücretsiz sürüm'}</Text>
             <Text style={{ color: C.muted, fontSize: 12.5 }}>
