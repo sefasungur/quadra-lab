@@ -63,7 +63,8 @@ _LATE_COLUMNS = {
     "test_sessions": {"external_ref": "VARCHAR(120)", "connection_id": "VARCHAR(40)"},
     "attempts": {"upload_token_hash": "VARCHAR(64)", "upload_token_expires_at": "DATETIME"},
     "integration_connections": {"remote_base_url": "VARCHAR(300)", "remote_token": "VARCHAR(500)",
-                                "last_sync_at": "DATETIME", "last_sync_summary": "JSON"},
+                                "last_sync_at": "DATETIME", "last_sync_summary": "JSON",
+                                "remote_club_id": "VARCHAR(120)"},
 }
 
 

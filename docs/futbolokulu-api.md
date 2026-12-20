@@ -157,6 +157,36 @@ FutbolOkulu.org, eşleşmiş sporcuların test sonuçlarını Quadra Lab’deki 
 - Yeni anahtar üretilince eskisi hemen geçersiz olur (`401 invalid_key`).
 - Taban adresi (canlı ve deneme ortamı aynı): `https://lab.quadrafutbol.com`. Deneme kulübünü ayıran şey anahtarıdır.
 
+### Platform anahtarı (tüm kulüpler için tek anahtar)
+
+Kulüp başına anahtar dağıtmak yerine FutbolOkulu tek bir **platform anahtarı** (`qlp_…`) kullanabilir. Bu belgedeki bütün Quadra Lab uç noktaları (sonuçlar, sözlük, eşlemeler, deneme kulübü, çekim) iki anahtar türüyle de çalışır.
+
+- Platform anahtarını Quadra Lab ekibi sunucuda üretir ve güvenli kanaldan iletir. Anahtar **yalnız FutbolOkulu sunucusunda** durur; mobil uygulamaya, tarayıcıya veya kulüp paneline konmaz.
+- Her istekte kulüp `X-Quadra-Club` başlığıyla seçilir. Değer FutbolOkulu’nun kendi kulüp kimliğidir (`GET /club` yanıtındaki `id`, ör. `fo-club-83`) veya Quadra Lab kulüp kimliğidir (`quadraClubId`).
+- Anahtar yalnız **bağlantıyı onaylamış** kulüplerde çalışır: kulüp yöneticisi Quadra Lab’de FutbolOkulu bağlantısını açmış olmalıdır (FutbolOkulu kulüp anahtarını girmesi veya bağlantıyı onaylaması). Onay vermemiş, onayını geri çekmiş veya var olmayan kulüp aynı yanıtı alır: `403 club_not_connected`.
+- `GET /v1/integrations/futbolokulu/clubs` (yalnız platform anahtarıyla, başlıksız) onaylı kulüpleri listeler:
+
+```json
+{ "clubs": [
+  { "clubId": "fo-club-83", "quadraClubId": "org_…", "name": "Örnek Spor Kulübü",
+    "sandbox": false, "plan": "pro", "connectedAt": "2026-12-20T18:02:11+00:00" },
+  { "clubId": "fo-club-sandbox", "quadraClubId": "org_…", "name": "FutbolOkulu Test Kulübü",
+    "sandbox": true, "plan": "pro", "connectedAt": "…" } ] }
+```
+
+- Sonuç imleci (`cursor`) kulübe özeldir; her kulüp için ayrı saklanır.
+- İstek sınırı: kulüp başına dakikada 120, platform anahtarının toplamı dakikada 1.200.
+- Kulüp yöneticisi onayı Quadra Lab’de istediği an geri çekebilir; o kulüpte platform anahtarı hemen `403 club_not_connected` döner. Yeniden onaylanınca eşlemeler ve geçmiş geri gelir.
+- Platform anahtarı sızarsa onaylı bütün kulüpler etkilenir. Bu yüzden Quadra Lab ekibi anahtarı istendiği an iptal edip yenisini üretir; iptal edilen anahtar `401 invalid_key` döner. Kulüp anahtarları (`qli_…`) etkilenmez ve çalışmaya devam eder.
+
+Örnek:
+
+```
+GET /v1/integrations/futbolokulu/results?cursor=
+Authorization: Bearer qlp_…
+X-Quadra-Club: fo-club-83
+```
+
 ### GET /v1/integrations/futbolokulu/results?cursor=&limit=100
 
 Son imleçten bu yana değişen sonuçları **aktarım sırasıyla** döner, ölçüm tarihine göre değil. Yeni ölçülen, düzeltilen, iptal edilen ve sonradan eşlenen sonuçların hepsi bu sırada sona eklenir; bu yüzden eski tarihli bir sonuç sonradan eşlense de kaçırılmaz. `limit` 1–500, varsayılan 100. İlk çekimde `cursor` boş gönderilir.
@@ -249,6 +279,9 @@ Bu uç noktalar hatayı düz biçimde döner: `{"error": "<kod>", "message": "<a
 | --- | --- | --- |
 | 401 | `missing_key` | `Authorization` başlığı yok |
 | 401 | `invalid_key` | Anahtar geçersiz, iptal edilmiş veya yenilenmiş. Kulüp yeni anahtar üretmeli |
+| 400 | `club_required` | Platform anahtarıyla `X-Quadra-Club` başlığı gönderilmedi |
+| 403 | `club_not_connected` | Platform anahtarıyla seçilen kulüp bağlantıyı onaylamamış, onayını geri çekmiş veya yok |
+| 403 | `platform_key_required` | `GET /clubs` kulüp anahtarıyla çağrıldı; yalnız platform anahtarıyla çalışır |
 | 400 | `invalid_cursor` | İmleç çözülemedi. Son geçerli `nextCursor` ile devam edin; tam yeniden çekim için boş imleç gönderin |
 | 429 | `rate_limited` | Anahtar başına dakikada 120 istek aşıldı. `Retry-After` başlığındaki saniye kadar bekleyin |
 | 422 | `mapping_rejected` | Eşlemelerin bir kısmı geçersiz; `errors` satır satır neden verir, hiçbiri kaydedilmez |
@@ -269,6 +302,7 @@ GET /v1/integrations/futbolokulu/results?cursor=zzz
 - Taban adresi: `https://lab.quadrafutbol.com`
 - Kulüp: **FutbolOkulu Test Kulübü** (Pro, yalnız test verisi).
 - Anahtar: Quadra Lab ekibi bir kez üretir ve güvenli kanaldan iletir. Belgede veya e-postada düz metin olarak yer almaz.
+- Platform anahtarıyla: `X-Quadra-Club: fo-club-sandbox`.
 - Takımlar: `fo-team-83` (U14 A), `fo-team-84` (U15).
 
 ### Hazır veri
@@ -325,7 +359,7 @@ Antrenör FutbolOkulu uygulamasında sporcuyu seçer, talimatları görür, vide
 
 ### Yetki modeli
 
-- **FutbolOkulu sunucusu** kulübün sonuç anahtarıyla (`qli_…`) oturum açar, deneme oluşturur, durumu okur.
+- **FutbolOkulu sunucusu** kulübün sonuç anahtarıyla (`qli_…`) veya platform anahtarı + `X-Quadra-Club` ile oturum açar, deneme oluşturur, durumu okur.
 - Deneme oluşturulunca yanıtta **denemeye özel yükleme yetkisi** (`qlup_…`) gelir: yalnız o denemenin videosunu yükler ve durumunu okur, 60 dakika geçerlidir. FutbolOkulu sunucusu bu yetkiyi kendi mobil uygulamasına iletir. Kulüp anahtarı mobil uygulamaya hiç verilmez.
 - Aynı `attemptId` ile deneme tekrar oluşturulursa ve video henüz yüklenmediyse yeni bir yükleme yetkisi verilir; öncekiler geçersiz olur.
 

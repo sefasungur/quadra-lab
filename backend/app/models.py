@@ -234,6 +234,21 @@ class IntegrationConnection(Base):
     remote_token: Mapped[Optional[str]] = mapped_column(String(500))
     last_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     last_sync_summary: Mapped[Optional[dict]] = mapped_column(JSON)
+    # FutbolOkulu'ndaki kulüp kimliği (GET /club "id"); platform anahtarı kulübü bununla seçer
+    remote_club_id: Mapped[Optional[str]] = mapped_column(String(120), index=True)
+
+
+class PlatformKey(Base):
+    """Sağlayıcının (FutbolOkulu) tüm kulüplerde kullandığı tek anahtar. Yalnız bağlantıyı onaylamış
+    (etkin IntegrationConnection'ı olan) kulüplere erişir; kulüp her istekte X-Quadra-Club ile seçilir."""
+    __tablename__ = "platform_keys"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("pk"))
+    provider: Mapped[str] = mapped_column(String(40))  # futbolokulu
+    label: Mapped[Optional[str]] = mapped_column(String(120))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
 class TeamMapping(Base):

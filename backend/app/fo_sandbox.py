@@ -86,6 +86,9 @@ def _measure(db, org: Organization, team: Team, coach: User, athlete_id: str, da
     return recompute_result(db, sess.id, athlete_id, coach.id, "sandbox")
 
 
+SANDBOX_CLUB_ID = "fo-club-sandbox"  # platform anahtarıyla X-Quadra-Club değeri
+
+
 def _sandbox(db: Session) -> Organization | None:
     return db.scalar(select(Organization).where(Organization.sandbox.is_(True)))
 
@@ -100,6 +103,7 @@ def _new_key(db: Session, org: Organization, system: User) -> str:
         db.add(conn); db.flush()
     else:
         conn.token_hash, conn.status = token_hash(tok), "active"
+    conn.remote_club_id = SANDBOX_CLUB_ID
     return tok
 
 
@@ -152,6 +156,17 @@ def ensure(db: Session) -> tuple[Organization, str]:
     return org, tok
 
 
+def backfill_club_id(db: Session) -> None:
+    """Eski kurulumda deneme kulübü bağlantısına platform anahtarı için kulüp kimliği verir."""
+    org = _sandbox(db)
+    if not org:
+        return
+    conn = db.scalar(select(IntegrationConnection).where(IntegrationConnection.organization_id == org.id))
+    if conn and not conn.remote_club_id:
+        conn.remote_club_id = SANDBOX_CLUB_ID
+        db.commit()
+
+
 def info(db: Session, org: Organization) -> dict:
     conn = db.scalar(select(IntegrationConnection).where(IntegrationConnection.organization_id == org.id))
     mapped = {m.athlete_id: m.external_id for m in db.scalars(select(AthleteMapping).where(AthleteMapping.connection_id == conn.id))}
@@ -159,7 +174,7 @@ def info(db: Session, org: Organization) -> dict:
     for a in db.scalars(select(Athlete).where(Athlete.organization_id == org.id).order_by(Athlete.first_name)):
         rows.append({"quadraId": a.id, "externalId": mapped.get(a.id), "name": f"{a.first_name} {a.last_name}",
                      "birthYear": a.birth_year, "consentWithdrawn": a.consent_withdrawn_at is not None})
-    return {"club": org.name, "sandbox": True, "athletes": rows,
+    return {"club": org.name, "clubId": conn.remote_club_id, "sandbox": True, "athletes": rows,
             "scenarios": ["new_result", "correct", "revoke", "reassign", "withdraw_consent", "restore_consent"],
             "lateMapping": "Eşlemesi olmayan profili PUT /v1/integrations/futbolokulu/mappings ile bağlayın; "
                            "geçmiş sonucu bir sonraki çekimde gelir."}

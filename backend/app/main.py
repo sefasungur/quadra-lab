@@ -28,7 +28,7 @@ from .db import get_db, init_db, VIDEO_DIR, SessionLocal
 from .models import (Organization, User, Membership, ApiToken, Team, Athlete, TeamMembership,
                      TestDefinition, ProtocolVersion, TestSession, SessionParticipant, Attempt,
                      TestResult, ResultRevision, ResultChange, IntegrationConnection, TeamMapping,
-                     AthleteMapping, AthleteReport)
+                     AthleteMapping, AthleteReport, PlatformKey)
 from .insights import age_norms, athlete_profile, report_facts
 from .reports import generate_report
 from . import plans as P
@@ -47,6 +47,8 @@ async def lifespan(_app):
     db = SessionLocal()
     try:
         seed_reference_data(db)
+        from . import fo_sandbox
+        fo_sandbox.backfill_club_id(db)
     finally:
         db.close()
     if os.environ.get("QL_INLINE_WORKER", "1") == "1":
@@ -98,7 +100,8 @@ app = FastAPI(title="Quadra Lab API", version="0.1.0", lifespan=lifespan)
 
 _FO_PUBLIC = ("/v1/integrations/futbolokulu/results", "/v1/integrations/futbolokulu/dictionary",
               "/v1/integrations/futbolokulu/mappings", "/v1/integrations/futbolokulu/sandbox",
-              "/v1/integrations/futbolokulu/capture", "/v1/integrations/futbolokulu/protocols")
+              "/v1/integrations/futbolokulu/capture", "/v1/integrations/futbolokulu/protocols",
+              "/v1/integrations/futbolokulu/clubs")
 
 
 @app.exception_handler(HTTPException)
@@ -1126,34 +1129,94 @@ def team_summary(team_id: str, test_code: str = "cmj", since: Optional[date] = N
 
 # ================================================================ FutbolOkulu entegrasyonu
 
-def integration_conn(authorization: str = Header(default=""), db: Session = Depends(get_db)) -> IntegrationConnection:
+def _platform_key(db, raw: str) -> Optional[PlatformKey]:
+    return db.scalar(select(PlatformKey).where(PlatformKey.token_hash == token_hash(raw),
+                                               PlatformKey.provider == "futbolokulu", PlatformKey.status == "active"))
+
+
+def _approved_conns(db):
+    """Bağlantıyı onaylamış kulüpler: etkin FutbolOkulu bağlantısı olanlar."""
+    return db.scalars(select(IntegrationConnection).where(
+        IntegrationConnection.provider == "futbolokulu", IntegrationConnection.status == "active")
+        .order_by(IntegrationConnection.created_at)).all()
+
+
+def integration_conn(authorization: str = Header(default=""), x_quadra_club: str = Header(default=""),
+                     db: Session = Depends(get_db)) -> IntegrationConnection:
+    """Kulüp anahtarı (qli_) kulübü kendisi belirler. Platform anahtarı (qlp_) tüm onaylı kulüplerde
+    geçerlidir; kulüp X-Quadra-Club başlığıyla (FutbolOkulu kulüp kimliği veya Quadra Lab kulüp kimliği) seçilir."""
     if not authorization.startswith("Bearer "):
         raise HTTPException(401, {"error": "missing_key", "message": "Authorization: Bearer <anahtar> gerekli"})
-    conn = db.scalar(select(IntegrationConnection).where(
-        IntegrationConnection.token_hash == token_hash(authorization[7:]),
-        IntegrationConnection.provider == "futbolokulu", IntegrationConnection.status == "active"))
-    if not conn:
-        raise HTTPException(401, {"error": "invalid_key", "message": "Anahtar geçersiz, iptal edilmiş veya yenilenmiş"})
+    raw = authorization[7:]
+    if raw.startswith("qlp_"):
+        pk = _platform_key(db, raw)
+        if not pk:
+            raise HTTPException(401, {"error": "invalid_key", "message": "Anahtar geçersiz, iptal edilmiş veya yenilenmiş"})
+        _rate_limit("pk:" + pk.id, PLATFORM_RPM)
+        club = (x_quadra_club or "").strip()
+        if not club:
+            raise HTTPException(400, {"error": "club_required",
+                                      "message": "Platform anahtarıyla her istekte X-Quadra-Club başlığı gerekli"})
+        conn = db.scalar(select(IntegrationConnection).where(
+            IntegrationConnection.provider == "futbolokulu", IntegrationConnection.status == "active",
+            (IntegrationConnection.remote_club_id == club) | (IntegrationConnection.organization_id == club)))
+        if not conn:
+            # Var olmayan ile onay vermemiş kulüp aynı yanıtı alır
+            raise HTTPException(403, {"error": "club_not_connected",
+                                      "message": "Bu kulüp FutbolOkulu bağlantısını onaylamamış veya onayı geri çekmiş"})
+    else:
+        conn = db.scalar(select(IntegrationConnection).where(
+            IntegrationConnection.token_hash == token_hash(raw),
+            IntegrationConnection.provider == "futbolokulu", IntegrationConnection.status == "active"))
+        if not conn:
+            raise HTTPException(401, {"error": "invalid_key", "message": "Anahtar geçersiz, iptal edilmiş veya yenilenmiş"})
     _rate_limit(conn.id)
     return conn
 
 
 # Entegrasyon anahtarı başına dakikada en fazla INTEGRATION_RPM istek (süreç içi, kayan pencere)
 INTEGRATION_RPM = int(os.environ.get("QL_INTEGRATION_RPM", "120"))
+# Platform anahtarının tüm kulüplerdeki toplamı (kulüp başı sınır ayrıca geçerli)
+PLATFORM_RPM = int(os.environ.get("QL_PLATFORM_RPM", "1200"))
 _rate_hits: dict[str, list[float]] = {}
 
 
-def _rate_limit(key: str):
+def _rate_limit(key: str, limit: Optional[int] = None):
     import time
+    limit = limit or INTEGRATION_RPM
     now_s = time.monotonic()
     hits = [t for t in _rate_hits.get(key, []) if now_s - t < 60]
-    if len(hits) >= INTEGRATION_RPM:
+    if len(hits) >= limit:
         retry = max(1, int(60 - (now_s - hits[0])) + 1)
         _rate_hits[key] = hits
-        raise HTTPException(429, {"error": "rate_limited", "message": f"Dakikada en fazla {INTEGRATION_RPM} istek"},
+        raise HTTPException(429, {"error": "rate_limited", "message": f"Dakikada en fazla {limit} istek"},
                             headers={"Retry-After": str(retry)})
     hits.append(now_s)
     _rate_hits[key] = hits
+
+
+@app.get("/v1/integrations/futbolokulu/clubs")
+def fo_platform_clubs(authorization: str = Header(default=""), db: Session = Depends(get_db)):
+    """Yalnız platform anahtarıyla: bağlantıyı onaylamış kulüpler. Diğer uç noktalarda kulüp
+    X-Quadra-Club başlığıyla seçilir (clubId, yoksa quadraClubId)."""
+    raw = authorization[7:] if authorization.startswith("Bearer ") else ""
+    if not raw:
+        raise HTTPException(401, {"error": "missing_key", "message": "Authorization: Bearer <anahtar> gerekli"})
+    pk = _platform_key(db, raw) if raw.startswith("qlp_") else None
+    if not pk:
+        raise HTTPException(401 if not raw.startswith("qli_") else 403,
+                            {"error": "invalid_key" if not raw.startswith("qli_") else "platform_key_required",
+                             "message": "Bu uç nokta yalnız platform anahtarıyla çalışır"})
+    _rate_limit("pk:" + pk.id, PLATFORM_RPM)
+    out = []
+    for conn in _approved_conns(db):
+        org = db.get(Organization, conn.organization_id)
+        if not org:
+            continue
+        out.append({"clubId": conn.remote_club_id, "quadraClubId": org.id, "name": org.name,
+                    "sandbox": bool(org.sandbox), "plan": P.plan_of(org),
+                    "connectedAt": conn.created_at.isoformat() if conn.created_at else None})
+    return {"clubs": out}
 
 
 @app.post("/v1/integrations/futbolokulu/connect", status_code=201)
@@ -1162,15 +1225,29 @@ def connect_futbolokulu(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     require_admin(c)
     tok = "qli_" + secrets.token_urlsafe(32)
     # Kulüpte tek bağlantı: eşleşmeler ve kadro çekimi aynı bağlantıda kalır; yeni anahtar eskisini geçersiz kılar.
-    conn = _fo_conn(db, c)
+    # Geri çekilmiş bağlantı yeniden onaylanınca eşleşmeleriyle birlikte geri gelir.
+    conn = _fo_conn(db, c, any_status=True)
     if conn is None:
         conn = IntegrationConnection(organization_id=c.org_id, provider="futbolokulu",
                                      token_hash=token_hash(tok), authorized_by=c.user.id)
         db.add(conn)
     else:
-        conn.token_hash, conn.authorized_by = token_hash(tok), c.user.id
+        conn.token_hash, conn.authorized_by, conn.status = token_hash(tok), c.user.id, "active"
     db.commit()
     return {"connection_id": conn.id, "token": tok}
+
+
+@app.delete("/v1/integrations/futbolokulu/connect")
+def disconnect_futbolokulu(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Kulüp yöneticisi FutbolOkulu onayını geri çeker: kulüp anahtarı ve platform anahtarı bu kulüpte
+    hemen çalışmaz olur, otomatik çekim durur. Eşleşmeler saklanır; yeniden onaylanınca geri gelir."""
+    require_admin(c)
+    conn = _fo_conn(db, c)
+    if conn is None:
+        return {"connected": False}
+    conn.status = "revoked"
+    db.commit()
+    return {"connected": False}
 
 
 FO_BASE_URL = os.environ.get("QL_FO_BASE_URL", "https://futbolokulu.org/api/quadra/v1")
@@ -1181,10 +1258,12 @@ class FoSourceIn(BaseModel):
     api_key: str = Field(min_length=10, max_length=500)
 
 
-def _fo_conn(db, c: Ctx) -> Optional[IntegrationConnection]:
-    return db.scalar(select(IntegrationConnection).where(
-        IntegrationConnection.organization_id == c.org_id, IntegrationConnection.provider == "futbolokulu",
-        IntegrationConnection.status == "active").order_by(IntegrationConnection.created_at.desc()))
+def _fo_conn(db, c: Ctx, any_status: bool = False) -> Optional[IntegrationConnection]:
+    q = select(IntegrationConnection).where(
+        IntegrationConnection.organization_id == c.org_id, IntegrationConnection.provider == "futbolokulu")
+    if not any_status:
+        q = q.where(IntegrationConnection.status == "active")
+    return db.scalar(q.order_by(IntegrationConnection.created_at.desc()))
 
 
 @app.put("/v1/integrations/futbolokulu/source")
@@ -1198,12 +1277,21 @@ def set_fo_source(body: FoSourceIn, c: Ctx = Depends(ctx), db: Session = Depends
         club = FoClient(FO_BASE_URL, body.api_key, transport=_fo_transport).club()
     except FoError as e:
         raise HTTPException(400, str(e))
-    conn = _fo_conn(db, c)
+    remote_club = str(club.get("id") or "").strip() or None
+    conn = _fo_conn(db, c, any_status=True)
+    if remote_club:
+        other = db.scalar(select(IntegrationConnection).where(
+            IntegrationConnection.provider == "futbolokulu", IntegrationConnection.status == "active",
+            IntegrationConnection.remote_club_id == remote_club,
+            IntegrationConnection.organization_id != c.org_id))
+        if other:
+            raise HTTPException(409, "Bu FutbolOkulu kulübü başka bir Quadra Lab kulübüne bağlı")
     if conn is None:
         conn = IntegrationConnection(organization_id=c.org_id, provider="futbolokulu",
                                      token_hash=token_hash("qli_" + secrets.token_urlsafe(32)), authorized_by=c.user.id)
         db.add(conn)
-    conn.remote_base_url, conn.remote_token = FO_BASE_URL, body.api_key
+    conn.remote_base_url, conn.remote_token, conn.status = FO_BASE_URL, body.api_key, "active"
+    conn.remote_club_id, conn.authorized_by = remote_club, c.user.id
     db.commit()
     return {"connected": True, "club": club.get("name")}
 
@@ -1736,7 +1824,7 @@ def fo_create_attempt(session_id: str, body: FoAttemptIn, conn: IntegrationConne
     return JSONResponse(out, status_code=201)
 
 
-def _attempt_access(db, attempt_id: str, authorization: str) -> tuple[Attempt, Optional[str]]:
+def _attempt_access(db, attempt_id: str, authorization: str, club: str = "") -> tuple[Attempt, Optional[str]]:
     """Entegrasyon anahtarı (FutbolOkulu sunucusu) veya denemeye özel yükleme yetkisi (mobil uygulama)."""
     if not authorization.startswith("Bearer "):
         raise _fo_err(401, "missing_key", "Authorization: Bearer <anahtar> gerekli")
@@ -1751,7 +1839,7 @@ def _attempt_access(db, attempt_id: str, authorization: str) -> tuple[Attempt, O
         s = db.get(TestSession, a.session_id)
         _rate_limit("up:" + a.id)
         return a, s.connection_id
-    conn = integration_conn(authorization, db)
+    conn = integration_conn(authorization, club, db)
     if not a or a.organization_id != conn.organization_id:
         raise _fo_err(404, "not_found", "Deneme bulunamadı")
     return a, conn.id
@@ -1759,9 +1847,10 @@ def _attempt_access(db, attempt_id: str, authorization: str) -> tuple[Attempt, O
 
 @app.put(_FO_CAP + "/uploads/{attempt_id}")
 def fo_upload(attempt_id: str, file: UploadFile = File(...), authorization: str = Header(default=""),
-              x_quadra_simulate: Optional[str] = Header(default=None), db: Session = Depends(get_db)):
+              x_quadra_simulate: Optional[str] = Header(default=None), x_quadra_club: str = Header(default=""),
+              db: Session = Depends(get_db)):
     """Videoyu yükler ve analizi başlatır. Aynı dosya tekrar gönderilirse yeni analiz açılmaz."""
-    a, conn_id = _attempt_access(db, attempt_id, authorization)
+    a, conn_id = _attempt_access(db, attempt_id, authorization, x_quadra_club)
     sim = None
     if x_quadra_simulate:
         if not db.get(Organization, a.organization_id).sandbox:
@@ -1790,6 +1879,7 @@ def _simulated_result(spec: str):
 
 
 @app.get(_FO_CAP + "/attempts/{attempt_id}")
-def fo_attempt(attempt_id: str, authorization: str = Header(default=""), db: Session = Depends(get_db)):
-    a, conn_id = _attempt_access(db, attempt_id, authorization)
+def fo_attempt(attempt_id: str, authorization: str = Header(default=""), x_quadra_club: str = Header(default=""),
+               db: Session = Depends(get_db)):
+    a, conn_id = _attempt_access(db, attempt_id, authorization, x_quadra_club)
     return _fo_attempt_out(db, conn_id, a)

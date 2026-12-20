@@ -191,6 +191,9 @@ def sync(db: Session, conn: IntegrationConnection, client: FoClient) -> dict:
             m.team_ids = [t for t in m.team_ids if t not in fo_team_ids]
             summary["coach_access_removed"] += 1
 
+    rc = str(data["club"].get("id") or "").strip()
+    if rc and not conn.remote_club_id:
+        conn.remote_club_id = rc
     conn.last_sync_at = datetime.now(timezone.utc)
     conn.last_sync_summary = summary
     db.commit()
