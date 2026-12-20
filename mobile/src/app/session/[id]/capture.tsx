@@ -27,7 +27,6 @@ export default function Capture() {
       athleteName={p.athlete.name}
       attemptNo={p.attempts.length + 1}
       maxSeconds={s.protocol.rules.max_clip_seconds}
-      autoStopSeconds={s.protocol.rules.clip_seconds ?? 4}
       preferredFps={s.protocol.setup.fps_preferred}
       onCancel={() => router.back()}
       onRecorded={async (clip) => {

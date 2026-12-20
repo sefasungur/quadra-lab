@@ -1,53 +1,52 @@
 /* Web önizlemesi: gerçek kamera yerine canlandırılmış bir vizör gösterir. Android'de
    CmjRecorder.native.tsx kullanılır. */
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { C } from '../lib/theme';
 import type { CmjRecorderProps } from './CmjRecorder.types';
-import { AutoStopBar } from './AutoStop';
+import type { DetectorPhase } from '../lib/landingDetector';
+import { DetectorStatus } from './AutoStop';
 import { FramingGuide } from './FramingGuide';
+import { MotionFigure } from './MotionFigure';
 
-export function CmjRecorder({ athleteName, attemptNo, autoStopSeconds, onRecorded, onCancel }: CmjRecorderProps) {
+export function CmjRecorder({ athleteName, attemptNo, maxSeconds, onRecorded, onCancel }: CmjRecorderProps) {
   const [recording, setRecording] = useState(false);
+  const [phase, setPhase] = useState<DetectorPhase>('calibrating');
   const [elapsed, setElapsed] = useState(0);
   const startedAt = useRef(0);
-  const jump = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!recording) return;
     const t = setInterval(() => setElapsed(Date.now() - startedAt.current), 100);
-    Animated.sequence([
-      Animated.delay(700),
-      Animated.timing(jump, { toValue: 0.25, duration: 300, useNativeDriver: false }),
-      Animated.timing(jump, { toValue: -1, duration: 260, easing: Easing.out(Easing.quad), useNativeDriver: false }),
-      Animated.timing(jump, { toValue: 0, duration: 260, easing: Easing.in(Easing.quad), useNativeDriver: false }),
-    ]).start();
-    const auto = setTimeout(() => {
-      setRecording(false);
-      onRecorded({ uri: `demo://clip-${Date.now()}.mp4`, fps: 240, durationMs: autoStopSeconds * 1000 });
-    }, autoStopSeconds * 1000);
-    return () => { clearInterval(t); clearTimeout(auto); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recording, jump]);
 
-  const ty = jump.interpolate({ inputRange: [-1, 0, 1], outputRange: [-90, 0, 40] });
+    // Önizleme: telefondaki iniş algılamanın aşamalarını animasyonla eşzamanlı canlandır
+    setPhase('calibrating');
+    const timers = [
+      setTimeout(() => setPhase('ready'), 500),
+      setTimeout(() => setPhase('moving'), 950),
+      setTimeout(() => setPhase('settling'), 1780),
+      setTimeout(() => {
+        setPhase('done');
+        setRecording(false);
+        onRecorded({ uri: `demo://clip-${Date.now()}.mp4`, fps: 240, durationMs: Date.now() - startedAt.current });
+      }, 2480),
+    ];
+    return () => { clearInterval(t); timers.forEach(clearTimeout); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recording]);
+
 
   return (
     <View style={st.full}>
       <View style={st.scene}>
         <View style={st.floor} />
-        <Animated.View style={[st.athlete, { transform: [{ translateY: ty }] }]}>
-          <View style={st.head} />
-          <View style={st.body} />
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={st.leg} />
-            <View style={st.leg} />
-          </View>
-        </Animated.View>
+        <View style={st.athlete}>
+          <MotionFigure motion="cmj" size={300} playing={recording} showGround={false} accent={C.lime} />
+        </View>
       </View>
       <FramingGuide />
-      <AutoStopBar elapsedMs={elapsed} seconds={autoStopSeconds} recording={recording} />
+      <DetectorStatus phase={phase} recording={recording} elapsedMs={elapsed} safetySeconds={maxSeconds} />
       <View style={st.top}>
         <Text style={st.name}>{athleteName}</Text>
         <Text style={st.sub}>Deneme {attemptNo} · 240 fps (önizleme)</Text>
@@ -84,7 +83,7 @@ const st = StyleSheet.create({
   full: { flex: 1, backgroundColor: '#05080F', minHeight: 560 },
   scene: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   floor: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '24%', backgroundColor: '#0F1A10' },
-  athlete: { position: 'absolute', left: 0, right: 0, bottom: '24%', alignItems: 'center' },
+  athlete: { position: 'absolute', left: 0, right: 0, bottom: '24%', marginBottom: -26, alignItems: 'center' },
   head: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#5D6B85' },
   body: { width: 26, height: 80, borderRadius: 10, backgroundColor: '#4A5670', marginTop: 4 },
   leg: { width: 10, height: 86, borderRadius: 5, backgroundColor: '#4A5670', marginTop: 2 },

@@ -51,7 +51,7 @@ aside li{margin-bottom:6px}
 <li>Testler ekranı: 12 test kutu kutu, aktif olan CMJ hareket ediyor, diğerleri pasif. Arama ve kategori filtresi.</li>
 <li>Bir teste dokun: büyük hareket animasyonu, protokol, grup seçip “Oturumu başlat”.</li>
 <li>Alt menü: Gruplar, Sporcular, Oturumlar; ortadaki şimşek hızlı CMJ testi. Listelerde arama, filtre ve sıralama.</li>
-<li>Oturumda “Çekime başla”, kırmızı tuşla kaydı başlat ve bitir; sonuç birkaç saniyede gelir.</li>
+<li>Oturumda “Çekime başla”, kırmızı tuşla kaydı başlat: telefon inişi algılayıp kaydı kendisi bitirir, sonuç birkaç saniyede gelir.</li>
 <li>Sol üstteki profil dairesi profil ekranını açar.</li>
 </ol>
 <p class="note">Önizlemede kamera canlandırmadır ve ölçümler örnektir. Telefonda gerçek kamera ve sunucu analizi çalışır.</p>

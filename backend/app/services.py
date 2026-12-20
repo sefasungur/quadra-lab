@@ -54,7 +54,7 @@ CMJ_PROTOCOL_V1 = {
         "steps": [
             "Telefonu yan tarafa, sporcudan 2–3 m uzağa ve ayak hizasına yerleştir.",
             "Sporcu ellerini beline koyar, dik durur.",
-            "Kayda bas, sporcu 1 sn bekler, hızla çöküp dikey sıçrar. Kayıt 4 sn sonra kendiliğinden biter.",
+            "Kayda bas, sporcu 1 sn bekler, hızla çöküp dikey sıçrar. Telefon inişi algılayıp kaydı kendisi bitirir.",
             "İnişte dizler sıçrama anındaki gibi gergin; ayak uçlarıyla iner.",
             "İnişten sonra 1 sn sabit durur, kaydı bitir.",
         ],

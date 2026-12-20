@@ -225,7 +225,7 @@ function useClock(playing: boolean) {
     if (!playing) return;
     let raf = 0;
     const tick = (now: number) => {
-      if (start.current == null) start.current = now - ms;
+      if (start.current == null) start.current = now;
       if (now - last.current > 30) {
         last.current = now;
         setMs(now - start.current);

@@ -9,15 +9,14 @@ export function FramingGuide() {
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <View style={g.box} />
       <View style={g.ground} />
-      <Text style={g.label}>Ayaklar bu çizgide · iniş de burada</Text>
-      <Text style={g.side}>YAN ÇEKİM · TELEFON SABİT</Text>
+      <Text style={g.label}>Yan çekim, telefon sabit · ayaklar bu çizgide</Text>
     </View>
   );
 }
 
 const g = StyleSheet.create({
   box: {
-    position: 'absolute', left: '22%', right: '22%', top: '21%', bottom: '18%',
+    position: 'absolute', left: '22%', right: '22%', top: '25%', bottom: '18%',
     borderWidth: 2, borderColor: 'rgba(198,255,61,0.55)', borderRadius: 16, borderStyle: 'dashed',
   },
   ground: { position: 'absolute', left: '10%', right: '10%', bottom: '24%', height: 3, backgroundColor: C.lime, borderRadius: 2 },
