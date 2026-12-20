@@ -339,7 +339,7 @@ Antrenör FutbolOkulu uygulamasında sporcuyu seçer, talimatları görür, vide
 - `steps`: 7 Türkçe adım, her biri ilgili medyaya bağlı.
 - `preflight`: uygulamanın çekimden önce kontrol edebileceği koşullar (sabitlik, yatay, fps, ışık, kadrajda sporcu, kayıt başında 1 sn bekleme) ve antrenöre gösterilecek mesajlar.
 - `reasonCodes`: analiz sonrası neden kodları; her biri `action` (`retake`, `review`, `none`) ve antrenöre gösterilecek `coachMessage` ile.
-- `media`: `cmj-kamera-yerlesimi.svg` (telefonun yeri, yüksekliği, mesafesi, kadraj) ve `cmj-hareket.svg` (eller belde hareket döngüsü, animasyonlu SVG). Adresler yanıttaki `url` alanında; aynı anahtarla indirilir ve önbelleğe alınabilir.
+- `media`: `cmj-kamera-yerlesimi.svg` (telefonun yeri, yüksekliği, mesafesi, kadraj) ve `cmj-hareket.svg` (eller belde hareket döngüsü, animasyonlu SVG). Adresler yanıttaki `url` alanında; görseller anahtarsız açıktır, resim bileşenine doğrudan verilebilir ve önbelleğe alınabilir.
 
 Talimat oturumun protokol sürümüyle eşleşir: oturum yanıtındaki `protocolVersion` ile talimat istenir.
 

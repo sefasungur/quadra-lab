@@ -48,7 +48,7 @@ def test_protocol_and_media(fo):
     assert d["protocolVersion"] == 1 and d["attempts"]["requiredValid"] == 2
     assert any(r["code"] == "feet_out_of_frame" for r in d["reasonCodes"])
     for m in d["media"]:
-        r = c.get(m["url"], headers=h)
+        r = c.get(m["url"])
         assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg")
     assert c.get("/v1/integrations/futbolokulu/protocols/cmj/v1/media/..%2F..%2Fmain.py", headers=h).status_code == 404
     assert c.get("/v1/integrations/futbolokulu/protocols/cmj").status_code == 401

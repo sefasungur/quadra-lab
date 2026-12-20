@@ -1578,7 +1578,8 @@ def fo_protocol(test_code: str, version: Optional[int] = None, conn: Integration
 
 
 @app.get("/v1/integrations/futbolokulu/protocols/{test_code}/v{version}/media/{name}")
-def fo_protocol_media(test_code: str, version: int, name: str, conn: IntegrationConnection = Depends(integration_conn)):
+def fo_protocol_media(test_code: str, version: int, name: str):
+    """Talimat görselleri herkese açıktır (gizli bilgi yok); uygulamalar resim bileşenine doğrudan adres verebilir."""
     base = (_PROTOCOL_MEDIA / test_code / f"v{version}").resolve()
     f = (base / name).resolve()
     if f.parent != base or not f.is_file() or f.suffix not in (".svg", ".png", ".mp4", ".webm", ".json"):
