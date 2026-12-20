@@ -79,8 +79,8 @@ Sentetik veride (60/120/240 fps) hata yarım kare içinde. Gerçek klip doğrulu
 
 - `GET /v1/athletes/{id}/profile`: 12 testin hepsi tek profilde; ölçülmeyenler boş döner. Son değer, değişim, kişisel en iyi, takım medyanı (dönem ve n ile) ve yaş grubu karşılaştırması.
 - `GET /v1/norms`: kulüp içi yaş grubu dağılımı (son 12 ay, sporcu başına son sonuç, aynı protokol). Yüzdelik en az 5 sporcuyla verilir.
-- `POST /v1/athletes/{id}/reports`: gelişim raporu. Uygulama karşılaştırmaları hesaplar, Claude (`claude-opus-5-5`) bunları Türkçe rapora çevirir: özet, güçlü yönler, gelişim alanları, çalışma önerileri, sakatlık riskine dair dikkat noktaları ve eksik testler. Sakatlık bölümü tıbbi tanı değildir.
-- Yapay zekayı açmak için sunucuda `ANTHROPIC_API_KEY` tanımlayın (veya `ant auth login`). Tanımlı değilse rapor kural tabanlı üretilir; `QL_AI=off` yapay zekayı kapatır. Yapay zekaya sporcunun yalnız adı, yaşı ve hesaplanmış değerleri gider, soyadı ve video gitmez.
+- `POST /v1/athletes/{id}/reports`: gelişim raporu. Uygulama karşılaştırmaları hesaplar, DeepSeek (`deepseek-v4-pro`) bunları Türkçe rapora çevirir: özet, güçlü yönler, gelişim alanları, çalışma önerileri, sakatlık riskine dair dikkat noktaları ve eksik testler. Sakatlık bölümü tıbbi tanı değildir.
+- Yapay zekayı açmak için sunucuda `DEEPSEEK_API_KEY` tanımlayın. Model `QL_AI_MODEL` ile değişir (ör. daha ucuz `deepseek-flash`). Anahtar yoksa veya yanıt geçersizse rapor kural tabanlı üretilir; `QL_AI=off` yapay zekayı kapatır. Yapay zekaya sporcunun yalnız adı, yaşı ve hesaplanmış değerleri gider, soyadı ve video gitmez.
 - Profil: `PATCH /v1/me`, `PATCH /v1/organization`, `PUT|DELETE /v1/organization/logo` (PNG/JPEG/WEBP, en fazla 2 MB, yalnız kulüp yöneticisi).
 
 ## 6. Kapsam dışı (pilot sonrası)

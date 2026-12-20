@@ -142,3 +142,40 @@ def test_report_uses_ai_when_available(env, monkeypatch):
     f = seen["facts"]
     assert f["athlete"] == {"first_name": "S5", "age": f["athlete"]["age"], "birth_year": f["athlete"]["birth_year"]}
     assert f["tests"][0]["values"][-1]["value"] == 29
+
+
+def test_deepseek_client_parsing(monkeypatch):
+    """DeepSeek yanıtı şemaya uyuyorsa rapor olur; kesik veya bozuk yanıtta kural tabanlıya düşülür."""
+    import json as _json
+    import openai
+    from types import SimpleNamespace as NS
+
+    sent = {}
+    body = {"headline": "H", "summary": "S", "strengths": ["a"], "focus_areas": [], "next_tests": [],
+            "recommendations": [{"title": "t", "detail": "d", "frequency": "f"}],
+            "injury_risk": {"level": "izlenmeli", "notes": ["n"], "data_gaps": []}}
+    reply = {"content": _json.dumps(body, ensure_ascii=False), "finish": "stop"}
+
+    class FakeClient:
+        def __init__(self, **kw):
+            sent["init"] = kw
+            self.chat = NS(completions=NS(create=self.create))
+
+        def create(self, **kw):
+            sent["req"] = kw
+            return NS(choices=[NS(finish_reason=reply["finish"], message=NS(content=reply["content"]))])
+
+    monkeypatch.setattr(openai, "OpenAI", FakeClient)
+    monkeypatch.setenv("QL_AI", "auto")
+    facts = {"athlete": {"first_name": "A"}, "tests": [], "not_measured": [], "flags": []}
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    assert reports._ai_report(facts) is None  # anahtar yoksa ağa çıkılmaz
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
+    rep = reports._ai_report(facts)
+    assert rep.headline == "H" and rep.injury_risk.level == "izlenmeli"
+    assert sent["init"]["base_url"] == "https://api.deepseek.com"
+    assert sent["req"]["response_format"] == {"type": "json_object"} and sent["req"]["model"] == reports.AI_MODEL
+    reply["finish"] = "length"
+    assert reports._ai_report(facts) is None
+    reply.update(finish="stop", content='{"headline": "eksik"}')
+    assert reports._ai_report(facts) is None

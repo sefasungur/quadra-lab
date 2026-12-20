@@ -1,8 +1,8 @@
 """Yapay zeka destekli gelişim raporu.
 
-ANTHROPIC_API_KEY (veya `ant auth login` profili) varsa Claude ile, yoksa kural tabanlı üretilir.
-İki yol da aynı rapor şemasını döndürür. Sakatlık bölümü tıbbi tanı değildir; yalnız ölçülen
-performans göstergelerinden ve eksik verilerden söz eder.
+DEEPSEEK_API_KEY tanımlıysa DeepSeek ile, değilse kural tabanlı üretilir. İki yol da aynı rapor
+şemasını döndürür. Sakatlık bölümü tıbbi tanı değildir; yalnız ölçülen performans göstergelerinden
+ve eksik verilerden söz eder.
 """
 from __future__ import annotations
 
@@ -11,11 +11,13 @@ import logging
 import os
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 log = logging.getLogger("quadra.reports")
 
-AI_MODEL = os.environ.get("QL_AI_MODEL", "claude-opus-5-5")
+AI_BASE_URL = os.environ.get("QL_AI_BASE_URL", "https://api.deepseek.com")
+AI_MODEL = os.environ.get("QL_AI_MODEL", "deepseek-v4-pro")
+AI_TIMEOUT_S = float(os.environ.get("QL_AI_TIMEOUT", "120"))
 RULES_VERSION = "rules:0.1"
 
 
@@ -55,46 +57,54 @@ Kurallar:
 - Ölçülmemiş testleri next_tests ve data_gaps içinde kullan."""
 
 
+JSON_SHAPE = """Yanıtı yalnız şu yapıda geçerli bir JSON nesnesi olarak ver, başka metin ekleme:
+{
+  "headline": "tek cümlelik öne çıkan bulgu",
+  "summary": "2-4 cümlelik özet, sayılar ve tarihlerle",
+  "strengths": ["..."],
+  "focus_areas": ["..."],
+  "recommendations": [{"title": "en fazla 6 kelime", "detail": "1-2 cümle", "frequency": "örn. Haftada 2 gün · 15 dk"}],
+  "injury_risk": {"level": "düşük | izlenmeli | yüksek | belirsiz", "notes": ["..."], "data_gaps": ["..."]},
+  "next_tests": ["..."]
+}"""
+
+
 def _ai_report(facts: dict) -> Report | None:
-    try:
-        import anthropic
-    except ImportError:
+    key = os.environ.get("DEEPSEEK_API_KEY")
+    if not key or os.environ.get("QL_AI", "auto") == "off":
         return None
-    if os.environ.get("QL_AI", "auto") == "off":
-        return None
+    import openai  # DeepSeek, OpenAI uyumlu API sunar
+    client = openai.OpenAI(api_key=key, base_url=AI_BASE_URL, timeout=AI_TIMEOUT_S, max_retries=2)
     try:
-        client = anthropic.Anthropic()
-        resp = client.beta.messages.parse(
+        resp = client.chat.completions.create(
             model=AI_MODEL,
             max_tokens=16000,
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-            system=SYSTEM,
-            messages=[{"role": "user", "content":
-                       "Sporcunun hesaplanmış bulguları (JSON):\n" + json.dumps(facts, ensure_ascii=False, indent=1)}],
-            output_format=Report,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": SYSTEM + "\n\n" + JSON_SHAPE},
+                {"role": "user", "content": "Sporcunun hesaplanmış bulguları (JSON):\n"
+                                            + json.dumps(facts, ensure_ascii=False, indent=1)},
+            ],
         )
-    except anthropic.AuthenticationError:
-        log.info("Claude kimlik bilgisi yok, kural tabanlı rapor kullanılıyor")
+    except openai.AuthenticationError:
+        log.warning("DeepSeek anahtarı geçersiz, kural tabanlı rapor kullanılıyor")
         return None
-    except anthropic.APIConnectionError as e:
-        log.warning("Claude'a bağlanılamadı: %s", e)
+    except openai.APIConnectionError as e:
+        log.warning("DeepSeek'e bağlanılamadı: %s", e)
         return None
-    except anthropic.APIStatusError as e:
-        log.warning("Claude hatası %s: %s", e.status_code, e.message)
+    except openai.APIStatusError as e:
+        log.warning("DeepSeek hatası %s: %s", e.status_code, e.message)
         return None
-    except anthropic.AnthropicError as e:
-        log.info("Claude kullanılamıyor: %s", e)
+    choice = resp.choices[0]
+    text = (choice.message.content or "").strip()
+    if choice.finish_reason != "stop" or not text:
+        log.warning("DeepSeek raporu tamamlanmadı (finish_reason=%s)", choice.finish_reason)
         return None
-    except TypeError as e:  # SDK hiç kimlik bilgisi bulamadığında
-        if "authentication" not in str(e):
-            raise
-        log.info("Claude kimlik bilgisi yok, kural tabanlı rapor kullanılıyor")
+    try:
+        return Report.model_validate_json(text)
+    except ValidationError as e:
+        log.warning("DeepSeek yanıtı rapor şemasına uymadı: %s", e.errors()[:3])
         return None
-    if resp.stop_reason == "refusal" or resp.parsed_output is None:
-        log.warning("Claude raporu üretmedi (stop_reason=%s)", resp.stop_reason)
-        return None
-    return resp.parsed_output
 
 
 def _fmt(v: float) -> str:
