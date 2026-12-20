@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
@@ -25,7 +25,9 @@ from .db import get_db, init_db, VIDEO_DIR, SessionLocal
 from .models import (Organization, User, Membership, ApiToken, Team, Athlete, TeamMembership,
                      TestDefinition, ProtocolVersion, TestSession, SessionParticipant, Attempt,
                      TestResult, ResultRevision, ResultChange, IntegrationConnection, TeamMapping,
-                     AthleteMapping)
+                     AthleteMapping, AthleteReport)
+from .insights import age_norms, athlete_profile, report_facts
+from .reports import generate_report
 from .services import (check_password, issue_token, token_hash, recompute_result,
                        seed_reference_data, utcnow)
 from . import worker
@@ -121,11 +123,96 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
     return {"token": tok, "user": {"id": user.id, "name": user.name}}
 
 
+def _me_out(c: Ctx, org: Organization) -> dict:
+    return {"id": c.user.id, "name": c.user.name, "email": c.user.email, "title": c.user.title,
+            "phone": c.user.phone, "role": c.role,
+            "organization": {"id": org.id, "name": org.name, "city": org.city,
+                             "logo_url": f"/v1/organization/logo?v={org.logo_sha256[:12]}" if org.logo_sha256 else None}}
+
+
 @app.get("/v1/me")
 def me(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    return _me_out(c, db.get(Organization, c.org_id))
+
+
+class MeIn(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    title: Optional[str] = Field(default=None, max_length=100)
+    phone: Optional[str] = Field(default=None, max_length=40)
+
+
+@app.patch("/v1/me")
+def update_me(body: MeIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    u = db.get(User, c.user.id)
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(u, k, v.strip() if isinstance(v, str) else v)
+    db.commit()
+    c.user = u
+    return _me_out(c, db.get(Organization, c.org_id))
+
+
+class OrgIn(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    city: Optional[str] = Field(default=None, max_length=100)
+
+
+@app.patch("/v1/organization")
+def update_org(body: OrgIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    require_admin(c)
     org = db.get(Organization, c.org_id)
-    return {"id": c.user.id, "name": c.user.name, "role": c.role,
-            "organization": {"id": org.id, "name": org.name}}
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(org, k, v.strip() if isinstance(v, str) else v)
+    db.commit()
+    return _me_out(c, org)
+
+
+LOGO_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
+LOGO_MAGIC = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"RIFF": "image/webp"}
+MAX_LOGO_BYTES = 2 * 1024 * 1024
+
+
+@app.put("/v1/organization/logo")
+def upload_logo(file: UploadFile = File(...), c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Kulüp logosu: PNG, JPEG veya WEBP, en fazla 2 MB. Türü dosya imzasından anlaşılır."""
+    require_admin(c)
+    data = file.file.read(MAX_LOGO_BYTES + 1)
+    if len(data) > MAX_LOGO_BYTES:
+        raise HTTPException(413, "logo en fazla 2 MB olabilir")
+    ctype = next((t for sig, t in LOGO_MAGIC.items() if data.startswith(sig)), None)
+    if ctype == "image/webp" and data[8:12] != b"WEBP":
+        ctype = None
+    if not ctype:
+        raise HTTPException(415, "logo PNG, JPEG veya WEBP olmalı")
+    org = db.get(Organization, c.org_id)
+    sha = hashlib.sha256(data).hexdigest()
+    path = VIDEO_DIR.parent / "logos" / f"{org.id}.{LOGO_TYPES[ctype]}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if org.logo_path and Path(org.logo_path) != path:
+        Path(org.logo_path).unlink(missing_ok=True)
+    path.write_bytes(data)
+    org.logo_path, org.logo_sha256, org.logo_type = str(path), sha, ctype
+    db.commit()
+    return _me_out(c, org)
+
+
+@app.delete("/v1/organization/logo")
+def delete_logo(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    require_admin(c)
+    org = db.get(Organization, c.org_id)
+    if org.logo_path:
+        Path(org.logo_path).unlink(missing_ok=True)
+    org.logo_path = org.logo_sha256 = org.logo_type = None
+    db.commit()
+    return _me_out(c, org)
+
+
+@app.get("/v1/organization/logo")
+def get_logo(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    org = db.get(Organization, c.org_id)
+    if not org.logo_path or not Path(org.logo_path).exists():
+        raise HTTPException(404, "logo yok")
+    return Response(Path(org.logo_path).read_bytes(), media_type=org.logo_type,
+                    headers={"Cache-Control": "private, max-age=86400"})
 
 
 # ================================================================ takım ve sporcu
@@ -584,6 +671,49 @@ def athlete_results(athlete_id: str, test_code: str = "cmj", c: Ctx = Depends(ct
                              ProtocolVersion.test_code == test_code)
                       .order_by(TestResult.measured_at))
     return {"athlete": _athlete_out(a), "test_code": test_code, "results": [_result_out(r) for r in rows]}
+
+
+@app.get("/v1/athletes/{athlete_id}/profile")
+def get_athlete_profile(athlete_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Tüm testler tek profilde: son değer, değişim, takım medyanı, yaş grubu karşılaştırması."""
+    a = _get_org_obj(db, Athlete, athlete_id, c)
+    return athlete_profile(db, a)
+
+
+@app.get("/v1/norms")
+def get_norms(test_code: str = "cmj", c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Kulüp içi yaş grubu dağılımı (son 12 ay, sporcu başına son sonuç)."""
+    if test_code != "cmj":
+        raise HTTPException(404, "bu test için henüz veri yok")
+    groups = [{k: v for k, v in g.items() if k != "_values"} for g in age_norms(db, c.org_id, test_code)]
+    return {"test_code": test_code, "window_days": 365, "groups": groups}
+
+
+def _report_out(r: AthleteReport) -> dict:
+    return {"id": r.id, "athlete_id": r.athlete_id, "created_at": r.created_at.isoformat(),
+            "generator": r.generator, "ai": r.generator.startswith("ai:"), "report": r.report,
+            "sources": [{"test": t["test"], "protocol_version": t["protocol_version"],
+                         "result_ids": [v["result_id"] for v in t["values"]]} for t in r.facts.get("tests", [])]}
+
+
+@app.post("/v1/athletes/{athlete_id}/reports", status_code=201)
+def create_report(athlete_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    a = _get_org_obj(db, Athlete, athlete_id, c)
+    facts = report_facts(athlete_profile(db, a))
+    rep, generator = generate_report(facts)
+    r = AthleteReport(organization_id=c.org_id, athlete_id=a.id, created_by=c.user.id,
+                      generator=generator, facts=facts, report=rep.model_dump())
+    db.add(r)
+    db.commit()
+    return _report_out(r)
+
+
+@app.get("/v1/athletes/{athlete_id}/reports")
+def list_reports(athlete_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    a = _get_org_obj(db, Athlete, athlete_id, c)
+    rows = db.scalars(select(AthleteReport).where(AthleteReport.athlete_id == a.id)
+                      .order_by(AthleteReport.created_at.desc()))
+    return [_report_out(r) for r in rows]
 
 
 @app.get("/v1/results/{result_id}/history")

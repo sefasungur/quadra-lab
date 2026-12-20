@@ -1,7 +1,7 @@
 import React from 'react';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-export type IconName = 'tests' | 'groups' | 'athletes' | 'sessions' | 'search' | 'bell' | 'plus' | 'chevron' | 'bolt' | 'lock' | 'play' | 'filter' | 'sort' | 'trend';
+export type IconName = 'tests' | 'groups' | 'athletes' | 'sessions' | 'search' | 'bell' | 'plus' | 'chevron' | 'bolt' | 'lock' | 'play' | 'filter' | 'sort' | 'trend' | 'edit' | 'camera' | 'sparkle' | 'shield' | 'target' | 'check' | 'alert' | 'doc';
 
 /** Çizgi ikonları (24×24). */
 export function Icon({ name, size = 22, color = '#fff', strokeWidth = 1.8 }: { name: IconName; size?: number; color?: string; strokeWidth?: number }) {
@@ -38,6 +38,14 @@ export function Icon({ name, size = 22, color = '#fff', strokeWidth = 1.8 }: { n
       {name === 'filter' && <Path d="M4 6h16M7 12h10M10 18h4" {...p} />}
       {name === 'sort' && <Path d="M7 4v16M4 7l3-3 3 3M17 20V4M14 17l3 3 3-3" {...p} />}
       {name === 'trend' && <Path d="M3 17l6-6 4 4 8-8M15 7h6v6" {...p} />}
+      {name === 'edit' && <Path d="M4 20h4L19 9a2.8 2.8 0 00-4-4L4 16zM13.5 6.5l4 4" {...p} />}
+      {name === 'camera' && (<><Path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z" {...p} /><Circle cx={12} cy={13} r={3.5} {...p} /></>)}
+      {name === 'sparkle' && (<><Path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" {...p} /><Path d="M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z" {...p} /></>)}
+      {name === 'shield' && <Path d="M12 3l7.5 3v5.5c0 4.5-3.2 8-7.5 9.5-4.3-1.5-7.5-5-7.5-9.5V6z" {...p} />}
+      {name === 'target' && (<><Circle cx={12} cy={12} r={8} {...p} /><Circle cx={12} cy={12} r={4} {...p} /><Circle cx={12} cy={12} r={0.8} {...p} /></>)}
+      {name === 'check' && <Path d="M5 12.5l4.5 4.5L19 7.5" {...p} />}
+      {name === 'alert' && (<><Path d="M12 4l9 16H3z" {...p} /><Path d="M12 10v4.5M12 17.5v.1" {...p} /></>)}
+      {name === 'doc' && (<><Path d="M6 3h8l4 4v14H6z" {...p} /><Path d="M14 3v4h4M9 12h6M9 16h6" {...p} /></>)}
     </Svg>
   );
 }

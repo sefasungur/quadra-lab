@@ -1,6 +1,7 @@
 /* Önizleme/demo modu için bellek içi API. Sunucu kurallarının sade bir kopyası. */
 import type { Api } from './api';
-import type { Athlete, Attempt, Participant, Result, Team, TestSession } from './types';
+import type { Athlete, AthleteReport, Attempt, Me, Participant, Result, Team, TestSession } from './types';
+import { buildProfile, demoReport } from './mockInsights';
 
 const PROTOCOL = {
   id: 1,
@@ -41,7 +42,7 @@ export function createMockApi(): Api {
     ['Baran', 'Er', 2], ['Kaan', 'Taş', 12], ['Umut', 'Yıldız', 15],
   ] as const;
   const athletes: (Athlete & { team_id: string })[] = names.map(([f, l, n], i) => ({
-    id: `ath_${i}`, first_name: f, last_name: l, name: `${f} ${l}`, birth_year: 2012, jersey_number: n,
+    id: `ath_${i}`, first_name: f, last_name: l, name: `${f} ${l}`, birth_year: i < 12 ? 2012 : 2014, jersey_number: n,
     team_id: i < 8 ? 'team_u14a' : i < 12 ? 'team_u14b' : 'team_u12',
   }));
   const sessions: TestSession[] = [];
@@ -121,9 +122,32 @@ export function createMockApi(): Api {
   };
 
   let clip = 0;
+  const me: Me = {
+    id: 'usr_demo', name: 'Demo Antrenör', email: 'antrenor@quadra.lab', title: 'Atletik performans antrenörü',
+    phone: null, role: 'admin', organization: { id: 'org_demo', name: 'Demo Spor Kulübü', city: 'İstanbul', logo_url: null },
+  };
+  const clone = (m: Me): Me => ({ ...m, organization: { ...m.organization } });
+  const reports: AthleteReport[] = [];
   return {
     async login() { await wait(); return { token: 'demo' }; },
-    async me() { return { id: 'usr_demo', name: 'Demo Antrenör', role: 'coach', organization: { id: 'org_demo', name: 'Demo Spor Kulübü' } }; },
+    async me() { return clone(me); },
+    async updateMe(p) { await wait(200); Object.assign(me, p); return clone(me); },
+    async updateOrg(p) { await wait(200); Object.assign(me.organization, p); return clone(me); },
+    async uploadLogo(uri) { await wait(300); me.organization.logo_url = uri; return clone(me); },
+    async deleteLogo() { await wait(150); me.organization.logo_url = null; return clone(me); },
+    async athleteProfile(aid) {
+      await wait(120);
+      const a = athletes.find((x) => x.id === aid);
+      if (!a) throw new Error('Sporcu bulunamadı');
+      return buildProfile(a, teams, athletes, results);
+    },
+    async reports(aid) { await wait(80); return reports.filter((r) => r.athlete_id === aid); },
+    async createReport(aid) {
+      await wait(2200); // gerçek sunucuda yapay zeka birkaç saniye sürer
+      const r = demoReport(await this.athleteProfile(aid));
+      reports.unshift(r);
+      return r;
+    },
     async teams() {
       await wait(100);
       return teams.map((t) => ({ ...t, athlete_count: athletes.filter((a) => a.team_id === t.id).length }));

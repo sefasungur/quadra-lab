@@ -29,6 +29,9 @@ interface AppState {
   signIn(url: string, email: string, password: string): Promise<void>;
   signInDemo(): Promise<void>;
   signOut(): Promise<void>;
+  setMe(m: Me): void;
+  /** Kulüp logosu için resim kaynağı (sunucuda yetki başlığıyla). */
+  logoSource: { uri: string; headers?: Record<string, string> } | null;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -98,7 +101,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setDemo(DEMO);
   }, []);
 
-  const value = { ready, demo, api, me, apiUrl, uploads, signIn, signInDemo, signOut };
+  const logoUrl = me?.organization.logo_url;
+  const logoSource = useMemo(() => {
+    if (!logoUrl) return null;
+    if (demo || /^(data:|blob:|file:|https?:)/.test(logoUrl)) return { uri: logoUrl };
+    return { uri: apiUrl + logoUrl, headers: tokenRef.current ? { Authorization: `Bearer ${tokenRef.current}` } : undefined };
+  }, [logoUrl, demo, apiUrl]);
+
+  const value = { ready, demo, api, me, apiUrl, uploads, signIn, signInDemo, signOut, setMe, logoSource };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

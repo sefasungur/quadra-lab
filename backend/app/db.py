@@ -43,3 +43,23 @@ def get_db():
 def init_db():
     from . import models  # noqa: F401
     Base.metadata.create_all(engine)
+    _add_missing_columns()
+
+
+# Pilot için basit şema güncellemesi: sonradan eklenen boş bırakılabilir sütunlar
+_LATE_COLUMNS = {
+    "organizations": {"city": "VARCHAR(100)", "logo_path": "VARCHAR(500)", "logo_sha256": "VARCHAR(64)",
+                      "logo_type": "VARCHAR(40)"},
+    "users": {"title": "VARCHAR(100)", "phone": "VARCHAR(40)"},
+}
+
+
+def _add_missing_columns():
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, cols in _LATE_COLUMNS.items():
+            have = {c["name"] for c in insp.get_columns(table)}
+            for name, typ in cols.items():
+                if name not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {typ}"))

@@ -75,6 +75,14 @@ python -m tools.cmj_check klipler/ --manual-csv manual.csv --out-csv sonuc.csv
 
 Sentetik veride (60/120/240 fps) hata yarım kare içinde. Gerçek klip doğruluğu Gün 1'de ölçülecek.
 
-## 5. Kapsam dışı (pilot sonrası)
+## 5. Sporcu profili, yaş grubu ve gelişim raporu
+
+- `GET /v1/athletes/{id}/profile`: 12 testin hepsi tek profilde; ölçülmeyenler boş döner. Son değer, değişim, kişisel en iyi, takım medyanı (dönem ve n ile) ve yaş grubu karşılaştırması.
+- `GET /v1/norms`: kulüp içi yaş grubu dağılımı (son 12 ay, sporcu başına son sonuç, aynı protokol). Yüzdelik en az 5 sporcuyla verilir.
+- `POST /v1/athletes/{id}/reports`: gelişim raporu. Uygulama karşılaştırmaları hesaplar, Claude (`claude-opus-5-5`) bunları Türkçe rapora çevirir: özet, güçlü yönler, gelişim alanları, çalışma önerileri, sakatlık riskine dair dikkat noktaları ve eksik testler. Sakatlık bölümü tıbbi tanı değildir.
+- Yapay zekayı açmak için sunucuda `ANTHROPIC_API_KEY` tanımlayın (veya `ant auth login`). Tanımlı değilse rapor kural tabanlı üretilir; `QL_AI=off` yapay zekayı kapatır. Yapay zekaya sporcunun yalnız adı, yaşı ve hesaplanmış değerleri gider, soyadı ve video gitmez.
+- Profil: `PATCH /v1/me`, `PATCH /v1/organization`, `PUT|DELETE /v1/organization/logo` (PNG/JPEG/WEBP, en fazla 2 MB, yalnız kulüp yöneticisi).
+
+## 6. Kapsam dışı (pilot sonrası)
 
 Sporcu/veli ekranları, web kulüp paneli, video saklama süresi ve silme akışı, Postgres + nesne deposu, cihaz içi analiz, diğer 11 test.

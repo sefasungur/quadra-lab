@@ -1,5 +1,5 @@
 import type {
-  AthleteRow, Athlete, Attempt, Me, Result, SessionListItem, Team, TeamSummary, TestSession,
+  AthleteProfile, AthleteReport, AthleteRow, Athlete, Attempt, Me, Result, SessionListItem, Team, TeamSummary, TestSession,
 } from './types';
 import { createMockApi } from './mock';
 
@@ -24,6 +24,13 @@ export interface Api {
   review(attemptId: string, decision: 'accept_manual' | 'invalidate' | 'reanalyze', flightTimeMs?: number): Promise<Attempt>;
   athleteResults(athleteId: string): Promise<{ athlete: Athlete; results: Result[] }>;
   teamSummary(teamId: string): Promise<TeamSummary>;
+  updateMe(p: { name?: string; title?: string; phone?: string }): Promise<Me>;
+  updateOrg(p: { name?: string; city?: string }): Promise<Me>;
+  uploadLogo(uri: string, mime?: string): Promise<Me>;
+  deleteLogo(): Promise<Me>;
+  athleteProfile(athleteId: string): Promise<AthleteProfile>;
+  reports(athleteId: string): Promise<AthleteReport[]>;
+  createReport(athleteId: string): Promise<AthleteReport>;
 }
 
 export class ApiError extends Error {
@@ -82,6 +89,23 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null): A
     review: (id, decision, flight_time_ms) => req('POST', `/v1/attempts/${id}/review`, { decision, flight_time_ms }),
     athleteResults: (id) => req('GET', `/v1/athletes/${id}/results?test_code=cmj`),
     teamSummary: (id) => req('GET', `/v1/teams/${id}/summary?test_code=cmj`),
+    updateMe: (p) => req('PATCH', '/v1/me', p),
+    updateOrg: (p) => req('PATCH', '/v1/organization', p),
+    uploadLogo: async (uri, mime = 'image/png') => {
+      const fd = new FormData();
+      if (uri.startsWith('data:') || uri.startsWith('blob:')) {
+        // web: seçilen dosya blob olarak gelir
+        const blob = await (await fetch(uri)).blob();
+        fd.append('file', blob as any, 'logo');
+      } else {
+        fd.append('file', { uri, name: 'logo', type: mime } as any);
+      }
+      return req('PUT', '/v1/organization/logo', fd, true);
+    },
+    deleteLogo: () => req('DELETE', '/v1/organization/logo'),
+    athleteProfile: (id) => req('GET', `/v1/athletes/${id}/profile`),
+    reports: (id) => req('GET', `/v1/athletes/${id}/reports`),
+    createReport: (id) => req('POST', `/v1/athletes/${id}/reports`),
   };
 }
 

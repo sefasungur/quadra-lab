@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useApp } from '../lib/app-state';
 import { C, glow } from '../lib/theme';
+import { ClubLogo } from './ClubLogo';
 import { Icon } from './Icon';
 
 export function TopBar({ title, subtitle }: { title: string; subtitle?: string }) {
@@ -24,7 +25,10 @@ export function TopBar({ title, subtitle }: { title: string; subtitle?: string }
         </LinearGradient>
       </Pressable>
       <View style={{ flex: 1 }}>
-        <Text style={{ color: C.muted, fontSize: 12.5 }} numberOfLines={1}>{subtitle ?? me?.organization.name}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <ClubLogo size={16} radius={4} />
+          <Text style={{ color: C.muted, fontSize: 12.5, flexShrink: 1 }} numberOfLines={1}>{subtitle ?? me?.organization.name}</Text>
+        </View>
         <Text style={{ color: C.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.3 }} numberOfLines={1}>{title}</Text>
       </View>
       <Pressable onPress={() => router.push('/profile')} style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: C.glass, borderWidth: 1, borderColor: C.lineSoft, alignItems: 'center', justifyContent: 'center' }}>
@@ -102,7 +106,7 @@ export function Delta({ value, unit = 'cm' }: { value: number | null | undefined
   const up = value >= 0;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, backgroundColor: up ? C.limeSoft : 'rgba(255,107,107,0.12)' }}>
-      <Text style={{ color: up ? C.lime : C.danger, fontSize: 12, fontWeight: '800' }}>{up ? '▲' : '▼'} {Math.abs(value).toFixed(1)} {unit}</Text>
+      <Text style={{ color: up ? C.lime : C.danger, fontSize: 12, fontWeight: '800' }}>{up ? '▲' : '▼'} {Math.abs(value).toFixed(1).replace('.', ',')} {unit}</Text>
     </View>
   );
 }
@@ -115,12 +119,14 @@ export function TabScroll({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Arka plan ışığı: ekranın üstünde yumuşak lime/mor parıltı. */
+/** Arka plan ışığı: ekranın üstünde yumuşak mor ve lime parıltı, kenarsız söner. */
 export function Aura() {
   return (
-    <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 320 }}>
-      <LinearGradient colors={['rgba(122,43,135,0.35)', 'rgba(6,10,19,0)']} start={{ x: 0, y: 0 }} end={{ x: 0.6, y: 1 }} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 320 }} />
-      <LinearGradient colors={['rgba(198,255,61,0.10)', 'rgba(6,10,19,0)']} start={{ x: 1, y: 0 }} end={{ x: 0.3, y: 0.8 }} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 260 }} />
+    <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 420 }}>
+      <LinearGradient colors={['rgba(122,43,135,0.38)', 'rgba(122,43,135,0.12)', 'rgba(122,43,135,0)']} locations={[0, 0.45, 1]}
+        start={{ x: 0.2, y: 0 }} end={{ x: 0.2, y: 1 }} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 420 }} />
+      <LinearGradient colors={['rgba(198,255,61,0.08)', 'rgba(198,255,61,0)']} start={{ x: 0.8, y: 0 }} end={{ x: 0.8, y: 1 }}
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 260 }} />
     </View>
   );
 }

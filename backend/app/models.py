@@ -24,6 +24,10 @@ class Organization(Base):
     __tablename__ = "organizations"
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("org"))
     name: Mapped[str] = mapped_column(String(200))
+    city: Mapped[Optional[str]] = mapped_column(String(100))
+    logo_path: Mapped[Optional[str]] = mapped_column(String(500))
+    logo_sha256: Mapped[Optional[str]] = mapped_column(String(64))
+    logo_type: Mapped[Optional[str]] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -33,6 +37,8 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(200))
     email: Mapped[str] = mapped_column(String(200), unique=True)
     password_hash: Mapped[str] = mapped_column(String(300))
+    title: Mapped[Optional[str]] = mapped_column(String(100))
+    phone: Mapped[Optional[str]] = mapped_column(String(40))
     memberships: Mapped[list["Membership"]] = relationship(back_populates="user")
 
 
@@ -228,3 +234,17 @@ class AthleteMapping(Base):
 
 
 Index("ix_attempt_session_athlete", Attempt.session_id, Attempt.athlete_id)
+
+
+class AthleteReport(Base):
+    """Sporcu gelişim raporu. Girdi (hesaplanmış bulgular) ve çıktı birlikte saklanır;
+    rapor hangi sonuç kimliklerine dayandığını bilir."""
+    __tablename__ = "athlete_reports"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("rep"))
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    athlete_id: Mapped[str] = mapped_column(ForeignKey("athletes.id"), index=True)
+    created_by: Mapped[Optional[str]] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    generator: Mapped[str] = mapped_column(String(60))      # ai:<model> | rules:<sürüm>
+    facts: Mapped[dict] = mapped_column(JSON)
+    report: Mapped[dict] = mapped_column(JSON)

@@ -52,7 +52,9 @@ aside li{margin-bottom:6px}
 <li>Bir teste dokun: büyük hareket animasyonu, protokol, grup seçip “Oturumu başlat”.</li>
 <li>Alt menü: Gruplar, Sporcular, Oturumlar; ortadaki şimşek hızlı CMJ testi. Listelerde arama, filtre ve sıralama.</li>
 <li>Oturumda “Çekime başla”, kırmızı tuşla kaydı başlat: telefon inişi algılayıp kaydı kendisi bitirir, sonuç birkaç saniyede gelir.</li>
-<li>Sol üstteki profil dairesi profil ekranını açar.</li>
+<li>Sol üstteki profil dairesi: profil, “Profili düzenle” ve kulüp logosu ekleme.</li>
+<li>Sporcular → bir sporcu: tüm testler tek profilde, gelişim grafiği ve yaş grubuna göre karşılaştırma.</li>
+<li>Sporcu profilinde “Yapay zeka gelişim raporu”: güçlü yönler, çalışma önerileri, sakatlık riskine dair dikkat noktaları. Önizlemede örnek rapor üretilir.</li>
 </ol>
 <p class="note">Önizlemede kamera canlandırmadır ve ölçümler örnektir. Telefonda gerçek kamera ve sunucu analizi çalışır.</p>
 </aside>

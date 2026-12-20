@@ -108,8 +108,73 @@ export interface TeamSummary {
 export interface Me {
   id: string;
   name: string;
+  email?: string;
+  title?: string | null;
+  phone?: string | null;
   role: 'admin' | 'coach';
-  organization: { id: string; name: string };
+  organization: { id: string; name: string; city?: string | null; logo_url?: string | null };
+}
+
+export interface AgeGroupStat {
+  protocol_version: number;
+  age: number;
+  n: number;
+  unit: string;
+  median: number;
+  p25: number | null;
+  p75: number | null;
+  percentile?: number | null;
+  period: { from: string; to: string };
+}
+
+export interface ProfilePoint {
+  result_id: string;
+  measured_at: string;
+  value: number;
+  protocol_version: number;
+  valid_attempts: number;
+  revision: number;
+}
+
+export interface ProfileTest {
+  code: string;
+  name: string;
+  measured: boolean;
+  metric: { code: string; label: string; unit: string; better: 'higher' | 'lower' } | null;
+  results?: ProfilePoint[];
+  latest?: ProfilePoint;
+  previous?: ProfilePoint | null;
+  first?: ProfilePoint;
+  personal_best?: number;
+  team?: { median: number; n: number; period: { from: string; to: string } } | null;
+  age_group?: AgeGroupStat | null;
+}
+
+export interface AthleteProfile {
+  athlete: Athlete & { age: number | null };
+  team: { id: string; name: string; age_group?: string | null } | null;
+  tests: ProfileTest[];
+  measured_count: number;
+}
+
+export interface ReportBody {
+  headline: string;
+  summary: string;
+  strengths: string[];
+  focus_areas: string[];
+  recommendations: { title: string; detail: string; frequency: string }[];
+  injury_risk: { level: 'düşük' | 'izlenmeli' | 'yüksek' | 'belirsiz'; notes: string[]; data_gaps: string[] };
+  next_tests: string[];
+}
+
+export interface AthleteReport {
+  id: string;
+  athlete_id: string;
+  created_at: string;
+  generator: string;
+  ai: boolean;
+  report: ReportBody;
+  sources: { test: string; protocol_version: number; result_ids: string[] }[];
 }
 
 export interface AthleteRow extends Athlete {
