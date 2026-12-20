@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Loading } from '../components/ui';
 import { AppProvider, useApp } from '../lib/app-state';
+import { PlanProvider } from '../lib/plan';
 import { C } from '../lib/theme';
 import { ThemeProvider } from '../lib/themeMode';
 
@@ -48,7 +49,9 @@ export default function RootLayout() {
           <AppProvider>
             <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
             {/* tema değişince tüm ekranlar yeni renklerle yeniden kurulur */}
-            <Gate key={scheme} />
+            <PlanProvider>
+              <Gate key={scheme} />
+            </PlanProvider>
           </AppProvider>
         )}
       </ThemeProvider>

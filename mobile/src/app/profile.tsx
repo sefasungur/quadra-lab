@@ -8,12 +8,14 @@ import { ClubLogo } from '../components/ClubLogo';
 import { Icon } from '../components/Icon';
 import { Button } from '../components/ui';
 import { useApp } from '../lib/app-state';
+import { usePlan } from '../lib/plan';
 import { C, glow, alpha } from '../lib/theme';
 import { ThemeMode, useThemeMode } from '../lib/themeMode';
 
 export default function Profile() {
   const { me, demo, apiUrl, signOut } = useApp();
   const { mode, setMode } = useThemeMode();
+  const { plan, isPro } = usePlan();
   const router = useRouter();
   const initials = (me?.name ?? '?').split(' ').map((x) => x[0]).slice(0, 2).join('');
   const admin = me?.role === 'admin';
@@ -22,8 +24,7 @@ export default function Profile() {
     ['Telefon', me?.phone || '–'],
     ['Rol', admin ? 'Kulüp yöneticisi' : 'Antrenör'],
     ['Sunucu', demo ? 'Demo verisi' : apiUrl],
-    ['FutbolOkulu.org', 'Bağlı değil'],
-    ['Sürüm', '0.2 · CMJ pilotu'],
+    ['Sürüm', '0.3 · CMJ pilotu'],
   ];
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -59,6 +60,34 @@ export default function Profile() {
               <Text style={{ color: C.lime, fontWeight: '800', fontSize: 12 }}>Logo ekle</Text>
             </View>
           ) : admin ? <Icon name="chevron" size={18} color={C.muted} /> : null}
+        </Glass>
+
+        <Glass onPress={() => router.push('/pro')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, borderColor: alpha(C.purple, 0.45) }}>
+          <LinearGradient colors={[C.purple, C.cyan]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+            style={{ width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="crown" size={20} color="#fff" />
+          </LinearGradient>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: C.text, fontWeight: '900', fontSize: 15.5 }}>{isPro ? 'Pro' : 'Ücretsiz sürüm'}</Text>
+            <Text style={{ color: C.muted, fontSize: 12.5 }}>
+              {isPro ? 'Tüm testler, yapay zeka raporu, reklamsız' : plan ? `${plan.usage.athletes}/${plan.limits.athletes} sporcu · reklamlı · Pro'ya geç` : ''}
+            </Text>
+          </View>
+          <Icon name="chevron" size={18} color={C.muted} />
+        </Glass>
+
+        <Glass style={{ paddingVertical: 2, paddingHorizontal: 14 }}>
+          {([
+            ['upload', 'Excel ile sporcu ekle', '/import', !isPro],
+            ['shield', 'Entegrasyonlar · FutbolOkulu.org', '/integrations', !isPro],
+          ] as const).map(([icon, label, href, pro], i) => (
+            <Pressable key={href} onPress={() => router.push(href)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, borderTopWidth: i ? 1 : 0, borderColor: C.lineSoft }}>
+              <Icon name={icon} size={18} color={C.text} />
+              <Text style={{ color: C.text, fontWeight: '700', flex: 1 }}>{label}</Text>
+              {pro && <Text style={{ color: C.purpleSoft, fontWeight: '900', fontSize: 11 }}>PRO</Text>}
+              <Icon name="chevron" size={16} color={C.muted} />
+            </Pressable>
+          ))}
         </Glass>
 
         <Glass style={{ gap: 10 }}>

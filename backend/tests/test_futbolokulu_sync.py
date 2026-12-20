@@ -51,7 +51,7 @@ def env():
     init_db()
     db = SessionLocal()
     services.seed_reference_data(db)
-    org = Organization(name="FO Spor (QL)")
+    org = Organization(name="FO Spor (QL)", plan="pro")
     db.add(org); db.flush()
     admin = User(name="Y", email="fo-admin@t", password_hash=hash_password("pw"))
     coach = User(name="Mavi Hoca", email="mavi@fo.test", password_hash=hash_password("pw"))

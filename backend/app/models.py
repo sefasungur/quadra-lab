@@ -28,6 +28,8 @@ class Organization(Base):
     logo_path: Mapped[Optional[str]] = mapped_column(String(500))
     logo_sha256: Mapped[Optional[str]] = mapped_column(String(64))
     logo_type: Mapped[Optional[str]] = mapped_column(String(40))
+    plan: Mapped[str] = mapped_column(String(20), default="free")
+    plan_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

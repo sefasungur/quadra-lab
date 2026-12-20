@@ -7,7 +7,9 @@ import { Icon } from '../../components/Icon';
 import { Aura, Chips, Glass, Metric, SearchBar, SectionTitle, TabScroll, TopBar } from '../../components/kit';
 import { MotionFigure } from '../../components/MotionFigure';
 import { useApp } from '../../lib/app-state';
-import { CATALOG, CATEGORIES, CatalogTest } from '../../lib/catalog';
+import { AdBanner } from '../../components/AdBanner';
+import { CATEGORIES } from '../../lib/catalog';
+import { LiveTest, useCatalog } from '../../lib/catalogStore';
 import { C, fmtDate, glow, alpha } from '../../lib/theme';
 import type { SessionListItem, Team } from '../../lib/types';
 
@@ -21,6 +23,7 @@ export default function TestsHome() {
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [count, setCount] = useState<number | null>(null);
+  const CATALOG = useCatalog();
 
   useFocusEffect(useCallback(() => {
     api.sessions().then(setSessions).catch(() => {});
@@ -30,12 +33,12 @@ export default function TestsHome() {
 
   const list = useMemo(() => [...CATALOG].sort((a, b) => Number(b.active) - Number(a.active)).filter((t) =>
     (cat === 'Tümü' || t.category === cat) &&
-    (!q || `${t.name} ${t.short} ${t.category}`.toLocaleLowerCase('tr').includes(q.toLocaleLowerCase('tr')))), [cat, q]);
+    (!q || `${t.name} ${t.short} ${t.category}`.toLocaleLowerCase('tr').includes(q.toLocaleLowerCase('tr')))), [CATALOG, cat, q]);
   const counts = useMemo(() => {
     const c: Record<string, number> = { Tümü: CATALOG.length };
     CATALOG.forEach((t) => (c[t.category] = (c[t.category] ?? 0) + 1));
     return c;
-  }, []);
+  }, [CATALOG]);
   const open = sessions.find((s) => s.status === 'open');
   const [gridW, setGridW] = useState(Math.min(width, 440) - 32);
   const tileW = Math.max(100, (gridW - 20) / 3);
@@ -57,7 +60,7 @@ export default function TestsHome() {
         ) : (
           <Glass style={{ flexDirection: 'row', paddingVertical: 10, paddingHorizontal: 4 }}>
             {[
-              { v: 1, u: `/ ${CATALOG.length}`, l: 'Aktif test', c: C.lime },
+              { v: CATALOG.filter((t) => t.active).length, u: `/ ${CATALOG.length}`, l: 'Aktif test', c: C.lime },
               { v: teams.length, l: 'Grup' },
               { v: count ?? '–', l: 'Ölçüm' },
             ].map((m, i) => (
@@ -71,9 +74,11 @@ export default function TestsHome() {
         <SearchBar value={q} onChange={setQ} placeholder="Test ara" />
         <Chips items={CATEGORIES as any} value={cat as any} onChange={setCat as any} counts={counts as any} />
 
+        <AdBanner />
+
         <SectionTitle>Test kataloğu</SectionTitle>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }} onLayout={(e) => e.nativeEvent.layout.width > 200 && setGridW(e.nativeEvent.layout.width)}>
-          {list.map((t) => <TestTile key={t.code} t={t} width={tileW} onPress={() => router.push(`/test/${t.code}`)} />)}
+          {list.map((t) => <TestTile key={t.code} t={t} width={tileW} onPress={() => router.push(t.locked ? '/pro' : `/test/${t.code}`)} />)}
           {!list.length && <Text style={{ color: C.muted }}>Bu filtreyle test yok.</Text>}
         </View>
 
@@ -99,7 +104,7 @@ export default function TestsHome() {
   );
 }
 
-function TestTile({ t, width, onPress }: { t: CatalogTest; width: number; onPress: () => void }) {
+function TestTile({ t, width, onPress }: { t: LiveTest; width: number; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [{ width, borderRadius: 16, overflow: 'hidden', borderWidth: 1,
       borderColor: t.active ? alpha(C.lime, 0.5) : C.lineSoft, backgroundColor: C.surface,
@@ -111,7 +116,11 @@ function TestTile({ t, width, onPress }: { t: CatalogTest; width: number; onPres
       <View style={{ padding: 9, paddingTop: 2, gap: 2 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ color: t.active ? C.lime : C.faint, fontSize: 10.5, fontWeight: '800', letterSpacing: 0.3 }} numberOfLines={1}>{t.category.toLocaleUpperCase('tr')}</Text>
-          {t.active
+          {t.locked
+            ? <View style={{ paddingHorizontal: 5, paddingVertical: 1, borderRadius: 5, backgroundColor: alpha(C.purple, 0.22) }}>
+                <Text style={{ color: C.purpleSoft, fontSize: 9, fontWeight: '900' }}>PRO</Text>
+              </View>
+            : t.active
             ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: C.lime, ...glow(C.lime, 6, 0.8) }} />
             : <Icon name="lock" size={12} color={C.faint} />}
         </View>

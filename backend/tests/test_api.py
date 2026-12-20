@@ -38,7 +38,7 @@ def env():
     services.seed_reference_data(db)
     ids = {}
     for key in ("a", "b"):
-        org = Organization(name=f"Kulüp {key}")
+        org = Organization(name=f"Kulüp {key}", plan="pro")
         db.add(org); db.flush()
         u = User(name=f"Yönetici {key}", email=f"admin-{key}@t", password_hash=hash_password("pw"))
         db.add(u); db.flush()

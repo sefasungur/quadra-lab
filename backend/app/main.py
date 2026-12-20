@@ -28,6 +28,8 @@ from .models import (Organization, User, Membership, ApiToken, Team, Athlete, Te
                      AthleteMapping, AthleteReport)
 from .insights import age_norms, athlete_profile, report_facts
 from .reports import generate_report
+from . import plans as P
+from .athlete_import import ImportError_, parse as parse_import, summary as import_summary, template_xlsx, tr_fold
 from .services import (check_password, issue_token, token_hash, recompute_result,
                        seed_reference_data, utcnow)
 from . import worker
@@ -143,7 +145,8 @@ def _me_out(c: Ctx, org: Organization) -> dict:
     return {"id": c.user.id, "name": c.user.name, "email": c.user.email, "title": c.user.title,
             "phone": c.user.phone, "role": c.role,
             "organization": {"id": org.id, "name": org.name, "city": org.city,
-                             "logo_url": f"/v1/organization/logo?v={org.logo_sha256[:12]}" if org.logo_sha256 else None}}
+                             "logo_url": f"/v1/organization/logo?v={org.logo_sha256[:12]}" if org.logo_sha256 else None,
+                             "plan": P.plan_of(org)}}
 
 
 @app.get("/v1/me")
@@ -263,6 +266,8 @@ def list_teams(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
 @app.post("/v1/teams", status_code=201)
 def create_team(body: TeamIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     require_admin(c)
+    org = db.get(Organization, c.org_id)
+    P.require_room(org, "teams", db.scalar(select(func.count()).select_from(Team).where(Team.organization_id == c.org_id)))
     t = Team(organization_id=c.org_id, name=body.name, age_group=body.age_group)
     db.add(t)
     db.commit()
@@ -283,12 +288,17 @@ class AthleteIn(BaseModel):
     team_id: Optional[str] = None
 
 
+def _athlete_count(db, org_id) -> int:
+    return db.scalar(select(func.count()).select_from(Athlete).where(Athlete.organization_id == org_id)) or 0
+
+
 @app.post("/v1/athletes", status_code=201)
 def create_athlete(body: AthleteIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     if body.team_id:
         _team(db, body.team_id, c)
     elif c.role != "admin":
         raise HTTPException(400, "team_id gerekli")
+    P.require_room(db.get(Organization, c.org_id), "athletes", _athlete_count(db, c.org_id))
     a = Athlete(organization_id=c.org_id, first_name=body.first_name, last_name=body.last_name,
                 birth_year=body.birth_year, jersey_number=body.jersey_number)
     db.add(a)
@@ -330,6 +340,128 @@ def list_athletes(team_id: Optional[str] = None, q: Optional[str] = None, c: Ctx
                     "cmj_count": len(rs)})
     out.sort(key=lambda x: x["name"])
     return out
+
+
+# ================================================================ Excel ile toplu ekleme
+
+IMPORT_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _import_teams(db, c: Ctx) -> list[Team]:
+    return [t for t in db.scalars(select(Team).where(Team.organization_id == c.org_id).order_by(Team.name))
+            if c.can_team(t.id)]
+
+
+@app.get("/v1/athletes/import/template")
+def import_template(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    data = template_xlsx([t.name for t in _import_teams(db, c)])
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="quadra-lab-sporcu-sablonu.xlsx"'})
+
+
+@app.post("/v1/athletes/import")
+async def import_athletes(file: UploadFile = File(...), dry_run: bool = Query(True),
+                          team_id: Optional[str] = Query(None),
+                          c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Önizleme (dry_run=true) satır satır durumu döner; dry_run=false yalnız 'new' satırları ekler.
+    Aynı dosya iki kez yüklenirse ikinci seferde satırlar 'duplicate' olur, çift kayıt oluşmaz."""
+    org = db.get(Organization, c.org_id)
+    P.require_feature(org, "excel_import")
+    content = await file.read(IMPORT_MAX_BYTES + 1)
+    if len(content) > IMPORT_MAX_BYTES:
+        raise HTTPException(413, "dosya en fazla 2 MB olabilir")
+    teams = _import_teams(db, c)
+    if team_id is not None and team_id not in {t.id for t in teams}:
+        raise HTTPException(404, "bulunamadı")
+    existing = {(tr_fold(a.first_name), tr_fold(a.last_name), a.birth_year)
+                for a in db.scalars(select(Athlete).where(Athlete.organization_id == c.org_id))}
+    try:
+        rows = parse_import(content, file.filename or "", {tr_fold(t.name): t.id for t in teams}, existing,
+                            default_team_id=team_id)
+    except ImportError_ as e:
+        raise HTTPException(400, str(e))
+    created = 0
+    if not dry_run:
+        new = [r for r in rows if r.status == "new"]
+        P.require_room(org, "athletes", _athlete_count(db, c.org_id), len(new))
+        today = date.today()
+        for r in new:
+            a = Athlete(organization_id=c.org_id, first_name=r.first_name, last_name=r.last_name,
+                        birth_year=r.birth_year, jersey_number=r.jersey_number)
+            db.add(a)
+            db.flush()
+            db.add(TeamMembership(team_id=r.team_id, athlete_id=a.id, start_date=today))
+            r.status = "created"
+            created += 1
+        db.commit()
+    return {"dry_run": dry_run, "summary": {**import_summary(rows), "created": created},
+            "rows": [r.out() for r in rows]}
+
+
+# ================================================================ plan ve abonelik
+
+@app.get("/v1/plan")
+def get_plan(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    org = db.get(Organization, c.org_id)
+    code = P.plan_of(org)
+    r = P.PLANS[code]
+    return {"plan": code, "name": r["name"], "limits": r["limits"], "tests": r["tests"], "features": r["features"],
+            "expires_at": org.plan_expires_at.isoformat() if org.plan_expires_at and code == "pro" else None,
+            "usage": {"teams": db.scalar(select(func.count()).select_from(Team).where(Team.organization_id == c.org_id)),
+                      "athletes": _athlete_count(db, c.org_id)},
+            # RevenueCat'te uygulama kullanıcı kimliği kulüp kimliğidir: abonelik kulübe bağlanır.
+            "billing_user_id": org.id}
+
+
+RC_PRO_EVENTS = {"INITIAL_PURCHASE", "RENEWAL", "UNCANCELLATION", "PRODUCT_CHANGE", "NON_RENEWING_PURCHASE",
+                 "SUBSCRIPTION_EXTENDED", "TEMPORARY_ENTITLEMENT_GRANT"}
+
+
+@app.post("/v1/billing/revenuecat")
+def revenuecat_webhook(payload: dict, authorization: str = Header(default=""), db: Session = Depends(get_db)):
+    """RevenueCat web kancası. Panelde yetkilendirme başlığı olarak QL_RC_WEBHOOK_SECRET girilir.
+    İptal (CANCELLATION) süre bitene kadar Pro'yu korur; EXPIRATION ücretsize döndürür."""
+    secret = os.environ.get("QL_RC_WEBHOOK_SECRET")
+    if not secret or not secrets.compare_digest(authorization.removeprefix("Bearer ").strip(), secret):
+        raise HTTPException(401, "yetkisiz")
+    ev = payload.get("event") or {}
+    org = db.get(Organization, str(ev.get("app_user_id") or ""))
+    if org is None:
+        return {"ok": True, "ignored": "bilinmeyen kulüp"}
+    kind = ev.get("type")
+    exp_ms = ev.get("expiration_at_ms")
+    exp = datetime.fromtimestamp(exp_ms / 1000, tz=timezone.utc) if exp_ms else None
+    if kind in RC_PRO_EVENTS:
+        org.plan, org.plan_expires_at = "pro", exp
+    elif kind == "EXPIRATION":
+        org.plan, org.plan_expires_at = "free", None
+    elif kind == "CANCELLATION" and exp is not None:
+        org.plan_expires_at = exp
+    db.commit()
+    return {"ok": True, "plan": P.plan_of(org)}
+
+
+# ================================================================ OTA test kataloğu
+
+CATALOG_PATH = Path(os.environ.get("QL_CATALOG_PATH") or Path(__file__).with_name("catalog_default.json"))
+
+
+@app.get("/v1/catalog")
+def get_catalog(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Uygulama test listesini, açıklamalarını ve hangi testlerin açık olduğunu buradan alır.
+    Yeni test veya kural eklemek için uygulama güncellemesi gerekmez: katalog dosyası ve
+    ProtocolVersion kaydı güncellenir. Çekim kuralları (süre, deneme sayısı, eşikler) oturumla
+    birlikte ProtocolVersion.config içinde gelir."""
+    import json
+    cat = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    org = db.get(Organization, c.org_id)
+    allowed = P.rules(org)["tests"]
+    have = set(db.scalars(select(ProtocolVersion.test_code)))
+    tests = []
+    for t in cat["tests"]:
+        active = bool(t.get("active")) and t["code"] in have
+        tests.append({**t, "active": active, "locked": active and allowed is not None and t["code"] not in allowed})
+    return {"version": cat.get("version", 1), "updated": cat.get("updated"), "tests": tests}
 
 
 class MoveIn(BaseModel):
@@ -417,6 +549,7 @@ def create_session(body: SessionIn, c: Ctx = Depends(ctx), db: Session = Depends
                    .order_by(ProtocolVersion.version.desc()))
     if not pv:
         raise HTTPException(400, "bilinmeyen test")
+    P.require_test(db.get(Organization, c.org_id), body.test_code)
     roster = _roster(db, team.id)
     if body.athlete_ids is not None:
         by_id = {a.id: a for a in roster}
@@ -715,6 +848,7 @@ def _report_out(r: AthleteReport) -> dict:
 @app.post("/v1/athletes/{athlete_id}/reports", status_code=201)
 def create_report(athlete_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     a = _athlete(db, athlete_id, c)
+    P.require_feature(db.get(Organization, c.org_id), "ai_report")
     facts = report_facts(athlete_profile(db, a))
     rep, generator = generate_report(facts)
     r = AthleteReport(organization_id=c.org_id, athlete_id=a.id, created_by=c.user.id,
@@ -819,6 +953,7 @@ def set_fo_source(body: FoSourceIn, c: Ctx = Depends(ctx), db: Session = Depends
     """Kulüp yöneticisi FutbolOkulu panelinden aldığı kulüp anahtarını girer. Adres sunucu
     ayarındadır (QL_FO_BASE_URL); kullanıcı başka bir adres veremez."""
     require_admin(c)
+    P.require_feature(db.get(Organization, c.org_id), "futbolokulu")
     from .futbolokulu_sync import FoClient, FoError
     try:
         club = FoClient(FO_BASE_URL, body.api_key, transport=_fo_transport).club()
@@ -838,6 +973,7 @@ def set_fo_source(body: FoSourceIn, c: Ctx = Depends(ctx), db: Session = Depends
 def run_fo_sync(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     """Takımları, sporcuları ve antrenör sorumluluklarını FutbolOkulu'ndan çeker."""
     require_admin(c)
+    P.require_feature(db.get(Organization, c.org_id), "futbolokulu")
     from .futbolokulu_sync import FoClient, FoError, sync
     conn = _fo_conn(db, c)
     if conn is None or not conn.remote_token:

@@ -1,6 +1,8 @@
 import type {
-  AthleteProfile, AthleteReport, AthleteRow, Athlete, Attempt, Me, Result, SessionListItem, Team, TeamSummary, TestSession,
+  AthleteProfile, AthleteReport, AthleteRow, Athlete, Attempt, FoStatus, ImportResult, Me, PickedFile, PlanInfo, Result,
+  SessionListItem, Team, TeamSummary, TestSession,
 } from './types';
+import type { CatalogTest } from './catalog';
 import { createMockApi } from './mock';
 
 export interface Api {
@@ -31,13 +33,26 @@ export interface Api {
   athleteProfile(athleteId: string): Promise<AthleteProfile>;
   reports(athleteId: string): Promise<AthleteReport[]>;
   createReport(athleteId: string): Promise<AthleteReport>;
+  plan(): Promise<PlanInfo>;
+  catalog(): Promise<{ version: number; tests: (CatalogTest & { locked?: boolean })[] }>;
+  /** Excel şablonunun adresi ve yetki başlığı (indirme için). */
+  importTemplate(): { url: string; headers: Record<string, string> };
+  importAthletes(file: PickedFile, dryRun: boolean, teamId?: string): Promise<ImportResult>;
+  foStatus(): Promise<FoStatus>;
+  foSetKey(apiKey: string): Promise<{ connected: boolean; club?: string }>;
+  foSync(): Promise<Record<string, any>>;
+  /** Yalnız demo: mağaza satın alımını taklit eder. */
+  demoSetPlan?(plan: 'free' | 'pro'): Promise<void>;
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
+
+/** Ücretsiz sürüm sınırı veya Pro özelliği: ekran Pro sayfasını önerir. */
+export const isProError = (e: unknown) => e instanceof ApiError && e.status === 402;
 
 export function createHttpApi(baseUrl: string, getToken: () => string | null): Api {
   const base = baseUrl.replace(/\/+$/, '');
@@ -53,11 +68,15 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null): A
     });
     if (!res.ok) {
       let msg = `${res.status}`;
+      let code: string | undefined;
       try {
         const j = await res.json();
-        msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail ?? j);
+        const d = j.detail;
+        if (typeof d === 'string') msg = d;
+        else if (d && typeof d.message === 'string') { msg = d.message; code = d.code; }
+        else msg = JSON.stringify(d ?? j);
       } catch {}
-      throw new ApiError(res.status, msg);
+      throw new ApiError(res.status, msg, code);
     }
     return res.json();
   }
@@ -106,6 +125,23 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null): A
     athleteProfile: (id) => req('GET', `/v1/athletes/${id}/profile`),
     reports: (id) => req('GET', `/v1/athletes/${id}/reports`),
     createReport: (id) => req('POST', `/v1/athletes/${id}/reports`),
+    plan: () => req('GET', '/v1/plan'),
+    catalog: () => req('GET', '/v1/catalog'),
+    importTemplate: () => {
+      const tok = getToken();
+      const headers: Record<string, string> = tok ? { Authorization: `Bearer ${tok}` } : {};
+      return { url: base + '/v1/athletes/import/template', headers };
+    },
+    importAthletes: (f, dryRun, teamId) => {
+      const fd = new FormData();
+      if (f.file) fd.append('file', f.file as any, f.name);
+      else fd.append('file', { uri: f.uri, name: f.name, type: f.mime || 'application/octet-stream' } as any);
+      const q = `?dry_run=${dryRun}` + (teamId ? `&team_id=${encodeURIComponent(teamId)}` : '');
+      return req('POST', `/v1/athletes/import${q}`, fd, true);
+    },
+    foStatus: () => req('GET', '/v1/integrations/futbolokulu/status'),
+    foSetKey: (api_key) => req('PUT', '/v1/integrations/futbolokulu/source', { api_key }),
+    foSync: () => req('POST', '/v1/integrations/futbolokulu/sync'),
   };
 }
 

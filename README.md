@@ -31,7 +31,7 @@ Saha pilotu için en kolayı: dizüstünde sunucuyu çalıştır, telefon aynı 
 
 Testler: `pytest -q` (20 test: CMJ algılama + bölüm 8 teknik kabul kriterleri).
 
-## 2. Android uygulaması (Expo / EAS)
+## 2. Mobil uygulama: Android ve iOS (Expo / EAS)
 
 Kamera için `react-native-vision-camera` kullanıldığı için uygulama Expo Go'da değil, kendi build'inde çalışır.
 
@@ -83,6 +83,22 @@ Sentetik veride (60/120/240 fps) hata yarım kare içinde. Gerçek klip doğrulu
 - Yapay zekayı açmak için sunucuda `DEEPSEEK_API_KEY` tanımlayın. Model `QL_AI_MODEL` ile değişir (ör. daha ucuz `deepseek-flash`). Anahtar yoksa veya yanıt geçersizse rapor kural tabanlı üretilir; `QL_AI=off` yapay zekayı kapatır. Yapay zekaya sporcunun yalnız adı, yaşı ve hesaplanmış değerleri gider, soyadı ve video gitmez.
 - Profil: `PATCH /v1/me`, `PATCH /v1/organization`, `PUT|DELETE /v1/organization/logo` (PNG/JPEG/WEBP, en fazla 2 MB, yalnız kulüp yöneticisi).
 
-## 6. Kapsam dışı (pilot sonrası)
+## 6. Sürümler, toplu ekleme, entegrasyon ve OTA
+
+**Ücretsiz / Pro.** Ücretsiz: 1 takım, 25 sporcu, yalnız CMJ, reklamlı. Pro: sınırsız, yapay zeka raporu, Excel ile ekleme, FutbolOkulu bağlantısı, reklamsız. Kurallar `backend/app/plans.py`; plan `GET /v1/plan`.
+- Abonelik RevenueCat ile (Google Play ve App Store). RevenueCat'te `pro` yetkisi (entitlement) ve aylık/yıllık paketli bir "current" offering tanımlayın. Uygulamada `EXPO_PUBLIC_RC_ANDROID_KEY` / `EXPO_PUBLIC_RC_IOS_KEY`. RevenueCat kullanıcı kimliği kulüp kimliğidir.
+- RevenueCat web kancası: `POST /v1/billing/revenuecat`, yetkilendirme başlığı `QL_RC_WEBHOOK_SECRET`. Plan yalnız sunucuda değişir.
+
+**Reklam (AdMob).** Yalnız ücretsiz sürümde ve yalnız Testler, Gruplar, Oturumlar listelerinde; sporcu, rapor ve çekim ekranlarında reklam yok. İstekler çocuklara yönelik, kişiselleştirilmemiş ve G içerik sınırıyla gönderilir. `app.json` içindeki AdMob uygulama kimlikleri Google'ın test kimlikleridir; yayından önce gerçekleriyle değiştirin. Afiş birimi: `EXPO_PUBLIC_ADMOB_ANDROID_BANNER` / `EXPO_PUBLIC_ADMOB_IOS_BANNER` (yoksa test reklamı).
+
+**Excel ile toplu ekleme.** `GET /v1/athletes/import/template` şablonu, `POST /v1/athletes/import?dry_run=true|false` önizleme ve kayıt. .xlsx veya .csv (Türkçe Excel'in noktalı virgüllü CSV'si dahil), en fazla 1000 satır, 2 MB. Aynı ad, soyad ve doğum yılı tekrar eklenmez. Antrenör yalnız kendi takımlarına ekleyebilir.
+
+**FutbolOkulu.org.** FutbolOkulu'ndan istenen uç noktalar: `docs/futbolokulu-api.md`. Uygulamada Profil → Entegrasyonlar. Antrenör yetkisi FutbolOkulu'ndaki takım sorumluluğundan gelir.
+
+**OTA.** Uygulama kodu EAS Update ile güncellenir (`runtimeVersion: appVersion`, kanallar `eas.json`'da). İlk kez `npx eas-cli update:configure` çalıştırın, sonra `npx eas-cli update --channel pilot`. Test listesi, açıklamalar ve hangi testlerin açık olduğu sunucudan gelir (`GET /v1/catalog`, dosya `backend/app/catalog_default.json` veya `QL_CATALOG_PATH`); çekim kuralları oturumla birlikte protokolden gelir. Bunlar için uygulama güncellemesi gerekmez. Yeni bir *ölçüm türü* (yeni analiz kodu) ise sunucu güncellemesi ister.
+
+**iOS.** Paket kimliği `lab.quadra.pilot`. `npx eas-cli build -p ios --profile pilot` (Apple Developer hesabı gerekir).
+
+## 7. Kapsam dışı (pilot sonrası)
 
 Sporcu/veli ekranları, web kulüp paneli, video saklama süresi ve silme akışı, Postgres + nesne deposu, cihaz içi analiz, diğer 11 test.

@@ -2,6 +2,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 
+import { AdBanner } from '../../components/AdBanner';
 import { Icon } from '../../components/Icon';
 import { Aura, Chips, Glass, TabScroll, TopBar } from '../../components/kit';
 import { useApp } from '../../lib/app-state';
@@ -32,6 +33,7 @@ export default function Sessions() {
       <Aura />
       <TopBar title="Oturumlar" />
       <TabScroll>
+        <AdBanner />
         <Chips items={['Tümü', 'Devam eden', 'Tamamlanan'] as const as any} value={state as any} onChange={setState as any}
           counts={{ Tümü: rows.length, 'Devam eden': rows.filter((s) => s.status === 'open').length, Tamamlanan: rows.filter((s) => s.status !== 'open').length } as any} />
         <Chips items={['Tüm gruplar', ...teams.map((t) => t.name)]} value={team} onChange={setTeam} />

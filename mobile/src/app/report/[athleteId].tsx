@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -7,6 +7,7 @@ import { ClubLogo } from '../../components/ClubLogo';
 import { Icon, IconName } from '../../components/Icon';
 import { Aura, Glass } from '../../components/kit';
 import { Button, ErrorText, Loading } from '../../components/ui';
+import { isProError } from '../../lib/api';
 import { useApp } from '../../lib/app-state';
 import { shareReportPdf } from '../../lib/reportPdf';
 import { C, fmtDate, glow, alpha } from '../../lib/theme';
@@ -28,6 +29,7 @@ function generatorLabel(r: AthleteReport) {
 /** Yapay zeka destekli sporcu gelişim raporu. */
 export default function ReportScreen() {
   const { athleteId } = useLocalSearchParams<{ athleteId: string }>();
+  const router = useRouter();
   const { api, me, logoSource } = useApp();
   const [pdfBusy, setPdfBusy] = useState(false);
   const [profile, setProfile] = useState<AthleteProfile | null>(null);
@@ -49,6 +51,7 @@ export default function ReportScreen() {
       setList((l) => [r, ...(l ?? [])]);
       setSel(0);
     } catch (e: any) {
+      if (isProError(e)) router.push('/pro');
       setErr(e.message ?? 'Rapor oluşturulamadı');
     } finally {
       setBusy(false);

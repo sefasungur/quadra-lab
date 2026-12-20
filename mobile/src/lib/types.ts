@@ -112,8 +112,37 @@ export interface Me {
   title?: string | null;
   phone?: string | null;
   role: 'admin' | 'coach';
-  organization: { id: string; name: string; city?: string | null; logo_url?: string | null };
+  organization: { id: string; name: string; city?: string | null; logo_url?: string | null; plan?: 'free' | 'pro' };
 }
+
+export interface PlanInfo {
+  plan: 'free' | 'pro';
+  name: string;
+  limits: { teams: number | null; athletes: number | null };
+  tests: string[] | null;
+  features: { ai_report: boolean; excel_import: boolean; futbolokulu: boolean; ads: boolean };
+  expires_at: string | null;
+  usage: { teams: number; athletes: number };
+  billing_user_id: string;
+}
+
+export interface ImportRow {
+  row: number; first_name: string; last_name: string; birth_year: number | null; jersey_number: number | null;
+  team_name: string; team_id: string | null; status: 'new' | 'duplicate' | 'error' | 'created'; errors: string[];
+}
+export interface ImportResult {
+  dry_run: boolean;
+  summary: { new: number; duplicate: number; error: number; total: number; created: number };
+  rows: ImportRow[];
+}
+export interface PickedFile { uri: string; name: string; mime?: string | null; file?: Blob | null }
+
+export interface FoStatus {
+  connected: boolean;
+  last_sync_at: string | null;
+  last_sync: Record<string, any> | null;
+}
+
 
 export interface AgeGroupStat {
   protocol_version: number;

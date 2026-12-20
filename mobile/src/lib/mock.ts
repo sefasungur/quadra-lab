@@ -1,6 +1,7 @@
 /* Önizleme/demo modu için bellek içi API. Sunucu kurallarının sade bir kopyası. */
-import type { Api } from './api';
-import type { Athlete, AthleteReport, Attempt, Me, Participant, Result, Team, TestSession } from './types';
+import { ApiError, type Api } from './api';
+import { CATALOG } from './catalog';
+import type { Athlete, AthleteReport, Attempt, ImportResult, Me, Participant, PlanInfo, Result, Team, TestSession } from './types';
 import { buildProfile, demoReport } from './mockInsights';
 
 const PROTOCOL = {
@@ -128,7 +129,65 @@ export function createMockApi(): Api {
   };
   const clone = (m: Me): Me => ({ ...m, organization: { ...m.organization } });
   const reports: AthleteReport[] = [];
+  // Demo kulübü Pro başlar; Profil → Plan ekranından ücretsiz sürüm önizlenebilir.
+  let plan: 'free' | 'pro' = 'pro';
+  me.organization.plan = plan;
+  let fo: { connected: boolean; last_sync_at: string | null; last_sync: any } = { connected: false, last_sync_at: null, last_sync: null };
+  const pro = (what: string) => {
+    if (plan !== 'pro') throw new ApiError(402, `${what} Pro sürümde.`, 'pro_required');
+  };
+  const demoImport = (commit: boolean): ImportResult => {
+    const t = teams[0];
+    const rows = [
+      ['Arda', 'Koç', 2012, 21, 'new'], ['Ela', 'Yıldız', 2012, 22, 'new'], ['Kerem', 'Aydın', 2013, 23, 'new'],
+      ['Mert', 'Kaya', 2012, 5, 'duplicate'], ['', 'Tan', 2012, 9, 'error'],
+    ].map(([f, l, by, no, st], i) => ({
+      row: i + 2, first_name: f as string, last_name: l as string, birth_year: by as number, jersey_number: no as number,
+      team_name: t.name, team_id: t.id, status: (commit && st === 'new' ? 'created' : st) as any,
+      errors: st === 'error' ? ['Ad boş'] : [],
+    }));
+    const n = (k: string) => rows.filter((r) => r.status === k).length;
+    return { dry_run: !commit, rows,
+      summary: { new: commit ? 0 : n('new'), duplicate: n('duplicate'), error: n('error'), total: rows.length, created: n('created') } };
+  };
   return {
+    async plan(): Promise<PlanInfo> {
+      const free = plan === 'free';
+      return { plan, name: free ? 'Ücretsiz' : 'Pro', limits: free ? { teams: 1, athletes: 25 } : { teams: null, athletes: null },
+        tests: free ? ['cmj'] : null, expires_at: null, billing_user_id: me.organization.id,
+        features: { ai_report: !free, excel_import: !free, futbolokulu: !free, ads: free },
+        usage: { teams: teams.length, athletes: athletes.length } };
+    },
+    async demoSetPlan(p) { await wait(500); plan = p; me.organization.plan = p; },
+    async catalog() { return { version: 1, tests: CATALOG.map((t) => ({ ...t, locked: plan === 'free' && t.active && t.code !== 'cmj' })) }; },
+    importTemplate() {
+      const csv = '\ufeffAd;Soyad;Doğum yılı;Forma no;Takım\nAli;Yılmaz;2012;7;U14 A\n';
+      return { url: 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv), headers: {} };
+    },
+    async importAthletes(_f, dryRun) {
+      pro('Excel ile toplu ekleme');
+      await wait(700);
+      const r = demoImport(!dryRun);
+      if (!dryRun) r.rows.filter((x) => x.status === 'created').forEach((x) =>
+        athletes.push({ id: id('ath'), first_name: x.first_name, last_name: x.last_name, name: `${x.first_name} ${x.last_name}`,
+          birth_year: x.birth_year, jersey_number: x.jersey_number, team_id: x.team_id } as any));
+      return r;
+    },
+    async foStatus() { return { ...fo }; },
+    async foSetKey(k) {
+      pro('FutbolOkulu.org bağlantısı');
+      await wait(600);
+      if (k.trim().length < 12) throw new ApiError(400, 'FutbolOkulu anahtarı geçersiz');
+      fo.connected = true; return { connected: true, club: 'Demo Spor Kulübü (FutbolOkulu)' };
+    },
+    async foSync() {
+      pro('FutbolOkulu.org bağlantısı');
+      await wait(1200);
+      const summary = { teams_created: 0, teams_updated: teams.length, athletes_created: 0, athletes_updated: athletes.length,
+        memberships_ended: 0, skipped_no_consent: 2, coaches_linked: 1, coaches_pending: [{ name: 'Yardımcı Antrenör', email: null }] };
+      fo = { connected: true, last_sync_at: new Date().toISOString(), last_sync: summary };
+      return summary;
+    },
     async login() { await wait(); return { token: 'demo' }; },
     async me() { return clone(me); },
     async updateMe(p) { await wait(200); Object.assign(me, p); return clone(me); },
@@ -143,6 +202,7 @@ export function createMockApi(): Api {
     },
     async reports(aid) { await wait(80); return reports.filter((r) => r.athlete_id === aid); },
     async createReport(aid) {
+      pro('Yapay zeka gelişim raporu');
       await wait(2200); // gerçek sunucuda yapay zeka birkaç saniye sürer
       const r = demoReport(await this.athleteProfile(aid));
       reports.unshift(r);
@@ -152,7 +212,9 @@ export function createMockApi(): Api {
       await wait(100);
       return teams.map((t) => ({ ...t, athlete_count: athletes.filter((a) => a.team_id === t.id).length }));
     },
-    async createTeam(name, age_group) { const t = { id: id('team'), name, age_group }; teams.push(t); return t; },
+    async createTeam(name, age_group) {
+      if (plan === 'free' && teams.length >= 1) throw new ApiError(402, 'Ücretsiz sürümde en fazla 1 takım. Pro\'ya geçerek sınırı kaldırın.', 'plan_limit');
+      const t = { id: id('team'), name, age_group }; teams.push(t); return t; },
     async teamAthletes(tid) { await wait(100); return athletes.filter((a) => a.team_id === tid); },
     async athletes(tid) {
       await wait(80);

@@ -36,7 +36,7 @@ def env():
     pv = db.query(ProtocolVersion).filter_by(test_code="cmj").first()
     orgs = {}
     for key in ("p", "q"):
-        org = Organization(name=f"Profil Kulübü {key}")
+        org = Organization(name=f"Profil Kulübü {key}", plan="pro")
         db.add(org); db.flush()
         admin = User(name="Yönetici", email=f"padmin-{key}@t", password_hash=hash_password("pw"))
         coach = User(name="Antrenör", email=f"pcoach-{key}@t", password_hash=hash_password("pw"))

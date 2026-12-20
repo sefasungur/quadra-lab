@@ -9,7 +9,7 @@ import { Glass, SectionTitle } from '../../components/kit';
 import { MotionFigure } from '../../components/MotionFigure';
 import { Button } from '../../components/ui';
 import { useApp } from '../../lib/app-state';
-import { CATALOG } from '../../lib/catalog';
+import { useCatalog } from '../../lib/catalogStore';
 import { C, glow, alpha } from '../../lib/theme';
 import type { Team } from '../../lib/types';
 
@@ -23,7 +23,8 @@ const CMJ_STEPS = [
 /** Test detayı: büyük hareket animasyonu, ölçüm çıktısı, protokol, grup seçip oturum başlatma. */
 export default function TestDetail() {
   const { code } = useLocalSearchParams<{ code: string }>();
-  const t = CATALOG.find((x) => x.code === code) ?? CATALOG[2];
+  const CATALOG = useCatalog();
+  const t = CATALOG.find((x) => x.code === code) ?? CATALOG.find((x) => x.code === 'cmj') ?? CATALOG[0];
   const { api } = useApp();
   const router = useRouter();
   const insets = useSafeAreaInsets();

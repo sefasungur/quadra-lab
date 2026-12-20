@@ -23,7 +23,7 @@ def main():
     if db.scalar(select(User).where(User.email == "antrenor@quadra.lab")):
         print("Demo verisi zaten var.")
         return
-    org = Organization(name="Demo Spor Kulübü")
+    org = Organization(name="Demo Spor Kulübü", plan="pro")  # pilot kulübü tüm özelliklerle
     db.add(org)
     db.flush()
     admin = User(name="Kulüp Yöneticisi", email="yonetici@quadra.lab", password_hash=hash_password("quadra123"))

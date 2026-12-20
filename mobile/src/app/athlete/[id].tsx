@@ -10,7 +10,7 @@ import { MotionFigure } from '../../components/MotionFigure';
 import { ProgressChart } from '../../components/ProgressChart';
 import { Loading } from '../../components/ui';
 import { useApp } from '../../lib/app-state';
-import { CATALOG } from '../../lib/catalog';
+import { useCatalog } from '../../lib/catalogStore';
 import { C, fmtDate, glow, alpha } from '../../lib/theme';
 import type { AthleteProfile, AthleteReport } from '../../lib/types';
 
@@ -18,6 +18,7 @@ const fmt = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',');
 
 /** Sporcu profili: tüm testler tek yerde, yaş grubu karşılaştırması ve yapay zeka raporu. */
 export default function AthleteScreen() {
+  const CATALOG = useCatalog();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { api } = useApp();
   const router = useRouter();

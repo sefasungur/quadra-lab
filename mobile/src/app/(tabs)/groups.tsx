@@ -2,6 +2,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 
+import { AdBanner } from '../../components/AdBanner';
 import { Icon } from '../../components/Icon';
 import { Aura, Chips, Glass, SearchBar, TabScroll, TopBar } from '../../components/kit';
 import { useApp } from '../../lib/app-state';
@@ -49,6 +50,7 @@ export default function Groups() {
       <Aura />
       <TopBar title="Gruplar" />
       <TabScroll>
+        <AdBanner />
         <SearchBar value={q} onChange={setQ} placeholder="Grup ara" />
         <Chips items={ages} value={age} onChange={setAge} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

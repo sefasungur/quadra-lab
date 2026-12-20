@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { Icon } from '../../components/Icon';
 import { Aura, Chips, Delta, Glass, SearchBar, TabScroll, TopBar } from '../../components/kit';
@@ -45,7 +45,14 @@ export default function Athletes() {
       <Aura />
       <TopBar title="Sporcular" />
       <TabScroll>
-        <SearchBar value={q} onChange={setQ} placeholder="Sporcu ara" />
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <View style={{ flex: 1 }}><SearchBar value={q} onChange={setQ} placeholder="Sporcu ara" /></View>
+          <Pressable onPress={() => router.push('/import')} accessibilityLabel="Excel ile sporcu ekle"
+            style={{ height: 42, paddingHorizontal: 12, borderRadius: 14, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.surface, borderWidth: 1, borderColor: C.lineSoft }}>
+            <Icon name="upload" size={16} color={C.lime} />
+            <Text style={{ color: C.text, fontWeight: '800', fontSize: 13 }}>Excel</Text>
+          </Pressable>
+        </View>
         <Chips items={teamNames} value={team} onChange={setTeam} counts={counts} />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Icon name="sort" size={16} color={C.muted} />
