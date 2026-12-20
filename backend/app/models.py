@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, date, timezone
 from typing import Optional
 
-from sqlalchemy import (String, Integer, Float, ForeignKey, DateTime, Date, JSON, Text,
+from sqlalchemy import (Boolean, String, Integer, Float, ForeignKey, DateTime, Date, JSON, Text,
                         UniqueConstraint, Index)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -30,6 +30,8 @@ class Organization(Base):
     logo_type: Mapped[Optional[str]] = mapped_column(String(40))
     plan: Mapped[str] = mapped_column(String(20), default="free")
     plan_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    # FutbolOkulu entegrasyon testi için deneme kulübü: senaryo uç noktaları yalnız burada çalışır
+    sandbox: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -80,6 +82,9 @@ class Athlete(Base):
     last_name: Mapped[str] = mapped_column(String(100))
     birth_year: Mapped[Optional[int]] = mapped_column(Integer)
     jersey_number: Mapped[Optional[int]] = mapped_column(Integer)
+    # Ölçüm onayı geri çekildiğinde dolar (FutbolOkulu quadra_consent=false). Doluyken yeni deneme açılmaz,
+    # yayımlanmış sonuçlar consent_withdrawn nedeniyle geri çekilir.
+    consent_withdrawn_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
 class TeamMembership(Base):
@@ -175,6 +180,8 @@ class TestResult(Base):
     attempt_ids: Mapped[list] = mapped_column(JSON)
     metrics: Mapped[list] = mapped_column(JSON)
     status: Mapped[str] = mapped_column(String(20), default="published")  # published | revoked
+    # revoked nedeni: insufficient_valid_attempts | consent_withdrawn
+    revoke_reason: Mapped[Optional[str]] = mapped_column(String(40))
     revision: Mapped[int] = mapped_column(Integer, default=1)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
     protocol: Mapped[ProtocolVersion] = relationship()

@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import (User, ApiToken, Attempt, TestResult, ResultRevision, ResultChange,
+from .models import (User, ApiToken, Athlete, Attempt, TestResult, ResultRevision, ResultChange,
                      SessionParticipant, TestSession, ProtocolVersion, TestDefinition,
                      TeamMembership)
 
@@ -125,7 +125,9 @@ def recompute_result(db: Session, session_id: str, athlete_id: str, actor_id: st
     part = db.scalar(select(SessionParticipant).where(SessionParticipant.session_id == session_id,
                                                       SessionParticipant.athlete_id == athlete_id))
 
-    if len(valid) >= required:
+    athlete = db.get(Athlete, athlete_id)
+    withdrawn = bool(athlete and athlete.consent_withdrawn_at)
+    if len(valid) >= required and not withdrawn:
         metrics = _summary(protocol, valid)
         state = {"status": "published", "metrics": metrics, "valid_attempts": len(valid),
                  "attempt_ids": [a.id for a in valid]}
@@ -147,6 +149,7 @@ def recompute_result(db: Session, session_id: str, athlete_id: str, actor_id: st
             if old != state:
                 result.revision += 1
                 result.status = "published"
+                result.revoke_reason = None
                 result.metrics = metrics
                 result.valid_attempts = len(valid)
                 result.attempt_ids = state["attempt_ids"]
@@ -162,20 +165,51 @@ def recompute_result(db: Session, session_id: str, athlete_id: str, actor_id: st
                    "valid_attempts": result.valid_attempts, "attempt_ids": result.attempt_ids}
             result.revision += 1
             result.status = "revoked"
+            result.revoke_reason = "consent_withdrawn" if withdrawn else "insufficient_valid_attempts"
             result.valid_attempts = len(valid)
             result.attempt_ids = [a.id for a in valid]
             db.add(ResultRevision(result_id=result.id, revision=result.revision, changed_by=actor_id,
                                   reason=reason, old_value=old,
-                                  new_value={"status": "revoked", "valid_attempts": len(valid)}))
+                                  new_value={"status": "revoked", "valid_attempts": len(valid),
+                                             "revoke_reason": result.revoke_reason}))
             db.add(ResultChange(organization_id=result.organization_id, result_id=result.id))
         if part and part.status == "completed":
             part.status = "pending"
     return result
 
 
+def set_consent(db: Session, athlete: Athlete, given: bool, actor_id: str | None = None) -> str | None:
+    """Ölçüm onayı değişti. Geri çekilince: yeni deneme açılmaz, açık oturumlardaki sırası atlanır,
+    analiz bekleyen denemeleri iptal edilir, yayımlanmış sonuçları consent_withdrawn nedeniyle geri çekilir.
+    Onay yeniden verilince bu nedenle geri çekilen sonuçlar daha yüksek revizyonla yeniden yayımlanır.
+    Dönüş: "withdrawn" | "restored" | None (değişiklik yok)."""
+    if given == (athlete.consent_withdrawn_at is None):
+        return None
+    athlete.consent_withdrawn_at = None if given else datetime.now(timezone.utc)
+    db.flush()
+    if not given:
+        for p in db.scalars(select(SessionParticipant).join(TestSession).where(
+                SessionParticipant.athlete_id == athlete.id, TestSession.status == "open",
+                SessionParticipant.status == "pending")):
+            p.status = "skipped"
+        for a in db.scalars(select(Attempt).where(Attempt.athlete_id == athlete.id,
+                                                  Attempt.status.in_(("capturing", "uploading", "analyzing")))):
+            a.status = "cancelled"
+            a.reason_code = "consent_withdrawn"
+    sessions = {r.session_id for r in db.scalars(select(TestResult).where(TestResult.athlete_id == athlete.id))}
+    for sid in sessions:
+        r = db.scalar(select(TestResult).where(TestResult.session_id == sid, TestResult.athlete_id == athlete.id))
+        if given and not (r.status == "revoked" and r.revoke_reason == "consent_withdrawn"):
+            continue
+        recompute_result(db, sid, athlete.id, actor_id, "consent_restored" if given else "consent_withdrawn")
+    return "restored" if given else "withdrawn"
+
+
 # ---------------------------------------------------------------- analiz
 
 def apply_analysis(db: Session, attempt: Attempt, res) -> None:
+    if attempt.status == "cancelled":
+        return  # ör. ölçüm onayı analiz sürerken geri çekildi
     attempt.analysis_runs += 1
     attempt.algorithm_version = res.algorithm_version
     attempt.quality = res.quality | {

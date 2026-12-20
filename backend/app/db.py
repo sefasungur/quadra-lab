@@ -50,8 +50,10 @@ def init_db():
 _LATE_COLUMNS = {
     "organizations": {"city": "VARCHAR(100)", "logo_path": "VARCHAR(500)", "logo_sha256": "VARCHAR(64)",
                       "logo_type": "VARCHAR(40)", "plan": "VARCHAR(20) DEFAULT 'free'",
-                      "plan_expires_at": "DATETIME"},
+                      "plan_expires_at": "DATETIME", "sandbox": "BOOLEAN DEFAULT 0"},
     "users": {"title": "VARCHAR(100)", "phone": "VARCHAR(40)"},
+    "athletes": {"consent_withdrawn_at": "DATETIME"},
+    "test_results": {"revoke_reason": "VARCHAR(40)"},
     "integration_connections": {"remote_base_url": "VARCHAR(300)", "remote_token": "VARCHAR(500)",
                                 "last_sync_at": "DATETIME", "last_sync_summary": "JSON"},
 }

@@ -1,0 +1,156 @@
+{
+  "dictionaryVersion": 1,
+  "updated": "2026-12-20",
+  "resultSchemaVersion": 2,
+  "notes": "Sonuç API'sindeki kodların ekrandaki anlamı. Kodlar sabittir; yeni test veya metrik eklenince dictionaryVersion artar, mevcut kodların anlamı değişmez. status=planned testler henüz ölçülmüyor, sözleşme önden paylaşılır.",
+  "directions": {
+    "higher_better": "Yüksek değer daha iyi",
+    "lower_better": "Düşük değer daha iyi",
+    "neutral": "İyi/kötü yönü yok; değişim gösterilir"
+  },
+  "qualifiers": {
+    "estimated": {"label": "Tahmini", "description": "Telefon videosundan otomatik ölçüldü; laboratuvar cihazı değildir."},
+    "manual": {"label": "Antrenör girişi", "description": "Antrenör videodan elle işaretledi veya değeri elle girdi."},
+    "mixed": {"label": "Tahmini + antrenör girişi", "description": "Sonucu oluşturan denemelerin bir kısmı otomatik, bir kısmı elle."}
+  },
+  "revokeReasons": {
+    "insufficient_valid_attempts": "Yeterli geçerli deneme kalmadı (deneme geçersiz sayıldı veya başka sporcuya taşındı).",
+    "consent_withdrawn": "Sporcunun veya velinin ölçüm onayı geri çekildi. Onay yeniden verilirse sonuç daha yüksek revizyonla yeniden yayımlanır."
+  },
+  "params": {
+    "side": {"label": "Taraf", "values": {"left": "Sol", "right": "Sağ"}},
+    "distance_m": {"label": "Mesafe", "unit": "m"},
+    "start_type": {"label": "Çıkış", "values": {"standing": "Duran çıkış", "flying": "Koşarak giriş"}},
+    "ball_size": {"label": "Top boyu", "values": {"3": "3 numara", "4": "4 numara", "5": "5 numara"}},
+    "condition": {"label": "Koşul", "values": {"with_ball": "Toplu", "without_ball": "Topsuz"}},
+    "target_zone": {"label": "Hedef bölge"}
+  },
+  "tests": [
+    {
+      "code": "cmj", "status": "active", "protocolVersion": 1,
+      "name": "Dikey Sıçrama (CMJ)", "description": "Eller belde, iki ayakla dikey sıçrama performansı.",
+      "sessionSummary": {"rule": "best_of_valid", "requiredValidAttempts": 2, "metric": "jump_height",
+                         "text": "Geçerli iki denemeden en iyi değer"},
+      "comparableWhen": ["testCode", "protocolVersion"],
+      "metrics": [
+        {"code": "jump_height", "name": "Tahmini sıçrama yüksekliği", "unit": "cm", "decimals": 1, "direction": "higher_better", "primary": true,
+         "method": "flight_time", "description": "Uçuş süresinden h = g·t²/8 ile hesaplanır."},
+        {"code": "flight_time", "name": "Uçuş süresi", "unit": "ms", "decimals": 0, "direction": "higher_better", "primary": false,
+         "method": "video", "description": "Kalkış ile ilk iniş arasındaki süre."}
+      ]
+    },
+    {
+      "code": "sprint", "status": "planned", "protocolVersion": 1,
+      "name": "10/20 m Hızlanma", "description": "Ölçülmüş parkurda duran çıkış veya koşarak girişle hızlanma.",
+      "sessionSummary": {"rule": "best_of_valid", "requiredValidAttempts": 2, "metric": "sprint_time", "text": "Geçerli denemelerden en kısa süre, mesafe başına"},
+      "comparableWhen": ["testCode", "protocolVersion", "params.distance_m", "params.start_type"],
+      "metrics": [
+        {"code": "sprint_time", "name": "Süre", "unit": "s", "decimals": 2, "direction": "lower_better", "primary": true, "params": ["distance_m", "start_type"],
+         "description": "Her ara mesafe (10 m, 20 m) aynı kodla, ayrı distance_m parametresiyle gelir."},
+        {"code": "avg_speed", "name": "Ortalama hız", "unit": "m/s", "decimals": 2, "direction": "higher_better", "primary": false, "params": ["distance_m", "start_type"]}
+      ]
+    },
+    {
+      "code": "505", "status": "planned", "protocolVersion": 1,
+      "name": "505 Yön Değiştirme", "description": "5 m'de 180° dönüşle yön değiştirme süresi.",
+      "sessionSummary": {"rule": "best_of_valid_per_side", "requiredValidAttempts": 2, "metric": "cod_time", "text": "Her taraf için en kısa süre"},
+      "comparableWhen": ["testCode", "protocolVersion", "side"],
+      "metrics": [
+        {"code": "cod_time", "name": "Yön değiştirme süresi", "unit": "s", "decimals": 2, "direction": "lower_better", "primary": true, "sided": true}
+      ]
+    },
+    {
+      "code": "slhj", "status": "planned", "protocolVersion": 1,
+      "name": "Tek Ayak Yatay Sıçrama", "description": "Tek ayakla ileri sıçrama mesafesi.",
+      "sessionSummary": {"rule": "best_of_valid_per_side", "requiredValidAttempts": 2, "metric": "hop_distance", "text": "Her taraf için en uzun mesafe"},
+      "comparableWhen": ["testCode", "protocolVersion", "side"],
+      "metrics": [
+        {"code": "hop_distance", "name": "Sıçrama mesafesi", "unit": "cm", "decimals": 0, "direction": "higher_better", "primary": true, "sided": true}
+      ]
+    },
+    {
+      "code": "ankle", "status": "planned", "protocolVersion": 1,
+      "name": "Ayak Bileği Hareket Açıklığı", "description": "Diz-duvar hareketinde topuk yerdeyken kaval eğimi.",
+      "sessionSummary": {"rule": "best_of_valid_per_side", "requiredValidAttempts": 2, "metric": "shank_angle", "text": "Her taraf için en yüksek açı"},
+      "comparableWhen": ["testCode", "protocolVersion", "side"],
+      "metrics": [
+        {"code": "shank_angle", "name": "Kaval eğimi", "unit": "deg", "decimals": 0, "direction": "neutral", "primary": true, "sided": true,
+         "description": "Gözlenen hareket açıklığı ve değişimi gösterilir; tek başına iyi/kötü yorumu yapılmaz."}
+      ]
+    },
+    {
+      "code": "balance", "status": "planned", "protocolVersion": 1,
+      "name": "Tek Ayak Denge", "description": "Tanımlı duruşta tek ayak üzerinde kalma.",
+      "sessionSummary": {"rule": "best_of_valid_per_side", "requiredValidAttempts": 1, "metric": "balance_time", "text": "Her taraf için en uzun geçerli süre"},
+      "comparableWhen": ["testCode", "protocolVersion", "side"],
+      "metrics": [
+        {"code": "balance_time", "name": "Geçerli süre", "unit": "s", "decimals": 1, "direction": "higher_better", "primary": true, "sided": true},
+        {"code": "floor_touches", "name": "Zemine temas", "unit": "count", "decimals": 0, "direction": "lower_better", "primary": false, "sided": true}
+      ]
+    },
+    {
+      "code": "reaction", "status": "planned", "protocolVersion": 1,
+      "name": "Yön Seçmeli Reaksiyon", "description": "Rastgele sağ/sol komutuna doğru yönde ilk hareket.",
+      "sessionSummary": {"rule": "median_of_correct", "requiredValidAttempts": 6, "metric": "reaction_time", "text": "Doğru denemelerin medyan süresi"},
+      "comparableWhen": ["testCode", "protocolVersion"],
+      "metrics": [
+        {"code": "reaction_time", "name": "Tepki süresi", "unit": "ms", "decimals": 0, "direction": "lower_better", "primary": true,
+         "description": "Komuttan ilk harekete kadar geçen süre (doğru yönlü denemelerin medyanı)."},
+        {"code": "correct_direction_rate", "name": "Doğru yön oranı", "unit": "%", "decimals": 0, "direction": "higher_better", "primary": true,
+         "description": "Tepki süresinden ayrı gösterilir."},
+        {"code": "false_starts", "name": "Erken çıkış", "unit": "count", "decimals": 0, "direction": "lower_better", "primary": false}
+      ]
+    },
+    {
+      "code": "shot_speed", "status": "planned", "protocolVersion": 1,
+      "name": "Sağ–Sol Şut Hızı", "description": "Vuruş sonrası top hızının videodan tahmini.",
+      "sessionSummary": {"rule": "best_of_valid_per_side", "requiredValidAttempts": 2, "metric": "shot_speed", "text": "Her ayak için en yüksek hız"},
+      "comparableWhen": ["testCode", "protocolVersion", "side", "params.ball_size"],
+      "metrics": [
+        {"code": "shot_speed", "name": "Tahmini şut hızı", "unit": "km/h", "decimals": 0, "direction": "higher_better", "primary": true, "sided": true, "params": ["ball_size"],
+         "description": "İki ayağın hızı aynı kodla, side=left/right ile ayrı gelir."}
+      ]
+    },
+    {
+      "code": "shot_target", "status": "planned", "protocolVersion": 1,
+      "name": "Hedefe Şut", "description": "Topun kale düzlemini hedef bölgede geçmesi.",
+      "sessionSummary": {"rule": "sum_per_side_and_zone", "requiredValidAttempts": 5, "metric": "target_hits", "text": "Ayak ve hedef bölge başına isabet / deneme"},
+      "comparableWhen": ["testCode", "protocolVersion", "side", "params.target_zone"],
+      "metrics": [
+        {"code": "target_hits", "name": "İsabet", "unit": "count", "decimals": 0, "direction": "higher_better", "primary": true, "sided": true, "params": ["target_zone"]},
+        {"code": "shots", "name": "Deneme", "unit": "count", "decimals": 0, "direction": "neutral", "primary": false, "sided": true, "params": ["target_zone"]}
+      ]
+    },
+    {
+      "code": "course", "status": "planned", "protocolVersion": 1,
+      "name": "Toplu–Topsuz Parkur", "description": "Aynı parkurun önce bir koşulda sonra diğerinde tamamlanması.",
+      "sessionSummary": {"rule": "best_of_valid_per_condition", "requiredValidAttempts": 1, "metric": "course_time", "text": "Her koşul için en kısa süre"},
+      "comparableWhen": ["testCode", "protocolVersion", "params.condition"],
+      "metrics": [
+        {"code": "course_time", "name": "Parkur süresi", "unit": "s", "decimals": 2, "direction": "lower_better", "primary": true, "params": ["condition"]},
+        {"code": "ball_time_cost", "name": "Topla eklenen süre", "unit": "s", "decimals": 2, "direction": "lower_better", "primary": true}
+      ]
+    },
+    {
+      "code": "first_touch", "status": "planned", "protocolVersion": 1,
+      "name": "İlk Dokunuş ve Pas", "description": "Standart başlangıç pası, ilk temas ve hedefe pas.",
+      "sessionSummary": {"rule": "median_of_valid", "requiredValidAttempts": 5, "metric": "touch_to_pass_time", "text": "Geçerli denemelerin medyanı ve isabet oranı"},
+      "comparableWhen": ["testCode", "protocolVersion"],
+      "metrics": [
+        {"code": "touch_to_pass_time", "name": "İlk temastan pasa süre", "unit": "ms", "decimals": 0, "direction": "lower_better", "primary": true},
+        {"code": "pass_accuracy", "name": "Pas isabeti", "unit": "%", "decimals": 0, "direction": "higher_better", "primary": true}
+      ]
+    },
+    {
+      "code": "pass_cmd", "status": "planned", "protocolVersion": 1,
+      "name": "Komuta Göre Pas", "description": "Belirlenen anda verilen komutla iki hedeften birine pas.",
+      "sessionSummary": {"rule": "median_of_correct", "requiredValidAttempts": 6, "metric": "correct_target_rate", "text": "Doğru hedef oranı, isabet ve medyan süre"},
+      "comparableWhen": ["testCode", "protocolVersion"],
+      "metrics": [
+        {"code": "correct_target_rate", "name": "Doğru hedef oranı", "unit": "%", "decimals": 0, "direction": "higher_better", "primary": true},
+        {"code": "pass_accuracy", "name": "Pas isabeti", "unit": "%", "decimals": 0, "direction": "higher_better", "primary": false},
+        {"code": "command_to_pass_time", "name": "Komuttan pasa süre", "unit": "ms", "decimals": 0, "direction": "lower_better", "primary": false}
+      ]
+    }
+  ]
+}

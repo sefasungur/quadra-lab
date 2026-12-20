@@ -8,8 +8,11 @@
 
 Kurallar:
 - Anahtar tek kulübe bağlıdır; dönen her kayıt o kulübe aittir. Başka kulübe ait kayıt gelirse reddedilir.
-- Sporcu yalnız eşleme tablosuyla birleştirilir. Ad benzerliğiyle otomatik birleştirme yapılmaz; yanlış
-  sporcuya yazılan sonuç riskini önlemek için emin olunmayan kayıt yeni sporcu olarak açılır.
+- Önce tüm veri çekilir, sonra tek işlemde uygulanır: yarıda kalan çekim hiçbir üyelik veya yetkiyi kaldırmaz.
+- Sporcu yalnız eşleme tablosuyla birleştirilir. Ad benzerliğiyle otomatik birleştirme yapılmaz. Aynı ad ve
+  doğum yılında eşlenmemiş bir Quadra Lab profili varsa yeni kayıt açılmaz; "pending_matches" içinde
+  yöneticinin onayına sunulur (POST /v1/integrations/futbolokulu/athlete-links).
+- quadra_consent=false gelen eşlenmiş sporcunun onayı geri çekilmiş sayılır (services.set_consent).
 - Kadrodan çıkan sporcunun takım üyeliği bugünle kapatılır; geçmiş sonuçları korunur.
 - Antrenör, Quadra Lab'deki aynı e-postalı kullanıcıyla eşleşir ve yalnız FutbolOkulu'nda sorumlu olduğu
   takımlara yetkilendirilir. Hesabı olmayan antrenörler özet içinde "davet bekleyen" olarak döner.
@@ -60,21 +63,45 @@ class FoClient:
         return self._get("/coaches")["coaches"]
 
 
+def fetch_all(client: FoClient) -> dict:
+    """Tüm FutbolOkulu verisini ÖNCE çeker. Herhangi bir istek başarısız olursa FoError yükselir ve
+    veritabanında hiçbir şey değişmez (yarıda kalan çekim üyelik veya antrenör yetkisi kaldırmaz)."""
+    club = client.club()
+    teams = [t for t in client.teams() if t.get("active", True)]
+    rosters = {str(t["id"]): client.athletes(str(t["id"])) for t in teams}
+    coaches = client.coaches()
+    for t in teams:
+        if not isinstance(rosters.get(str(t["id"])), list):
+            raise FoError(f"Takım kadrosu okunamadı: {t['id']}")
+    return {"club": club, "teams": teams, "rosters": rosters, "coaches": coaches}
+
+
+def _fold(x: str) -> str:
+    from .athlete_import import tr_fold
+    return tr_fold((x or "").strip())
+
+
 def sync(db: Session, conn: IntegrationConnection, client: FoClient) -> dict:
+    from .services import set_consent
+    data = fetch_all(client)  # ağ hatası burada kalır; aşağısı tek işlemde uygulanır
     org_id = conn.organization_id
     today = datetime.now(timezone.utc).date()
     # Üyelik bitişi dahil sayılır: biten üyelik dünle kapanır, yenisi bugün başlar
     closed = today - timedelta(days=1)
-    club = client.club()
-    summary = {"club": club.get("name"), "teams_created": 0, "teams_updated": 0, "athletes_created": 0,
+    summary = {"club": data["club"].get("name"), "teams_created": 0, "teams_updated": 0, "athletes_created": 0,
                "athletes_updated": 0, "memberships_ended": 0, "coaches_linked": 0, "coaches_pending": [],
-               "skipped_no_consent": 0}
+               "skipped_no_consent": 0, "consent_withdrawn": 0, "consent_restored": 0, "pending_matches": []}
     team_map = {m.external_id: m.team_id for m in db.scalars(select(TeamMapping).where(TeamMapping.connection_id == conn.id))}
     ath_map = {m.external_id: m.athlete_id for m in db.scalars(select(AthleteMapping).where(AthleteMapping.connection_id == conn.id))}
-    fo_teams = [t for t in client.teams() if t.get("active", True)]
+    mapped_ids = set(ath_map.values())
+    # Eşlenmemiş mevcut Quadra Lab sporcuları: ad + doğum yılıyla olası eşleşme (otomatik birleştirme yok)
+    unmapped = {}
+    for a in db.scalars(select(Athlete).where(Athlete.organization_id == org_id)):
+        if a.id not in mapped_ids:
+            unmapped.setdefault((_fold(a.first_name), _fold(a.last_name), a.birth_year), []).append(a)
     ext_to_team: dict[str, Team] = {}
 
-    for ft in fo_teams:
+    for ft in data["teams"]:
         ext = str(ft["id"])
         tid = team_map.get(ext)
         team = db.get(Team, tid) if tid else None
@@ -89,16 +116,28 @@ def sync(db: Session, conn: IntegrationConnection, client: FoClient) -> dict:
         ext_to_team[ext] = team
 
         roster_now = set()
-        for fa in client.athletes(ext):
-            if not fa.get("quadra_consent", False):
-                summary["skipped_no_consent"] += 1
-                continue
+        for fa in data["rosters"][ext]:
             aext = str(fa["id"])
+            consent = bool(fa.get("quadra_consent", False))
             aid = ath_map.get(aext)
             ath = db.get(Athlete, aid) if aid else None
+            if ath is not None and ath.organization_id != org_id:
+                ath = None
+            if ath is None:
+                if not consent:
+                    summary["skipped_no_consent"] += 1
+                    continue
+                cands = unmapped.get((_fold(fa["first_name"]), _fold(fa["last_name"]), fa.get("birth_year")), [])
+                if cands:
+                    # Önceden açılmış profil olabilir: yönetici bağlayana kadar yeni kayıt açılmaz
+                    summary["pending_matches"].append({
+                        "external_id": aext, "team_external_id": ext,
+                        "name": f"{fa['first_name']} {fa['last_name']}", "birth_year": fa.get("birth_year"),
+                        "candidates": [c.id for c in cands]})
+                    continue
             fields = {"first_name": fa["first_name"], "last_name": fa["last_name"],
                       "birth_year": fa.get("birth_year"), "jersey_number": fa.get("jersey_number")}
-            if ath is None or ath.organization_id != org_id:
+            if ath is None:
                 ath = Athlete(organization_id=org_id, **fields)
                 db.add(ath); db.flush()
                 db.add(AthleteMapping(connection_id=conn.id, athlete_id=ath.id, external_id=aext))
@@ -108,7 +147,10 @@ def sync(db: Session, conn: IntegrationConnection, client: FoClient) -> dict:
                 for k, v in fields.items():
                     setattr(ath, k, v)
                 summary["athletes_updated"] += 1
-            roster_now.add(ath.id)
+            change = set_consent(db, ath, consent)
+            if change:
+                summary["consent_" + change] += 1
+            roster_now.add(ath.id)  # onayı geri çekilen sporcu kadroda kalır, üyeliği kapanmaz
             active = db.scalars(select(TeamMembership).where(
                 TeamMembership.athlete_id == ath.id, TeamMembership.end_date.is_(None))).all()
             if not any(tm.team_id == team.id for tm in active):
@@ -116,7 +158,7 @@ def sync(db: Session, conn: IntegrationConnection, client: FoClient) -> dict:
                 for tm in active:
                     tm.end_date = closed
                 db.add(TeamMembership(team_id=team.id, athlete_id=ath.id, start_date=today))
-        # Kadrodan çıkanlar
+        # Kadrodan çıkanlar (yalnız FutbolOkulu'ndan eşlenmiş sporcular)
         for tm in db.scalars(select(TeamMembership).where(TeamMembership.team_id == team.id,
                                                           TeamMembership.end_date.is_(None))):
             if tm.athlete_id not in roster_now and tm.athlete_id in ath_map.values():
@@ -125,7 +167,7 @@ def sync(db: Session, conn: IntegrationConnection, client: FoClient) -> dict:
 
     # Antrenör sorumlulukları
     members = {m.user_id: m for m in db.scalars(select(Membership).where(Membership.organization_id == org_id))}
-    for co in client.coaches():
+    for co in data["coaches"]:
         email = (co.get("email") or "").strip().lower()
         user = db.scalar(select(User).where(User.email == email)) if email else None
         m = members.get(user.id) if user else None

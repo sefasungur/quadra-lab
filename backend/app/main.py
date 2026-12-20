@@ -52,6 +52,21 @@ async def lifespan(_app):
 
 app = FastAPI(title="Quadra Lab API", version="0.1.0", lifespan=lifespan)
 
+_FO_PUBLIC = ("/v1/integrations/futbolokulu/results", "/v1/integrations/futbolokulu/dictionary",
+              "/v1/integrations/futbolokulu/mappings", "/v1/integrations/futbolokulu/sandbox")
+
+
+@app.exception_handler(HTTPException)
+async def _http_error(request, exc: HTTPException):
+    """FutbolOkulu'nun çağırdığı uç noktalarda hata gövdesi { "error", "message" } biçimindedir."""
+    from fastapi.exception_handlers import http_exception_handler
+    from fastapi.responses import JSONResponse
+    if request.url.path.startswith(_FO_PUBLIC):
+        d = exc.detail
+        body = d if isinstance(d, dict) and "error" in d else {"error": f"http_{exc.status_code}", "message": str(d)}
+        return JSONResponse(body, status_code=exc.status_code, headers=getattr(exc, "headers", None))
+    return await http_exception_handler(request, exc)
+
 
 # ================================================================ kimlik ve yetki
 
@@ -239,7 +254,7 @@ def get_logo(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
 def _athlete_out(a: Athlete) -> dict:
     return {"id": a.id, "first_name": a.first_name, "last_name": a.last_name,
             "name": f"{a.first_name} {a.last_name}", "birth_year": a.birth_year,
-            "jersey_number": a.jersey_number}
+            "jersey_number": a.jersey_number, "consent_withdrawn": a.consent_withdrawn_at is not None}
 
 
 def _roster(db, team_id) -> list[Athlete]:
@@ -678,6 +693,9 @@ def create_attempt(body: AttemptIn, c: Ctx = Depends(ctx), db: Session = Depends
         raise HTTPException(400, "sporcu bu oturumda değil")
     if s.status != "open":
         raise HTTPException(409, "oturum kapalı")
+    ath = db.get(Athlete, body.athlete_id)
+    if ath and ath.consent_withdrawn_at:
+        raise HTTPException(409, {"error": "consent_withdrawn", "message": "Sporcunun ölçüm onayı geri çekilmiş"})
     a = Attempt(id=body.id, organization_id=c.org_id, session_id=s.id, athlete_id=body.athlete_id,
                 protocol_id=s.protocol_id, side=body.side, device=body.device,
                 captured_at=body.captured_at or utcnow(), status="uploading")
@@ -695,6 +713,8 @@ def upload_video(attempt_id: str, file: UploadFile = File(...), c: Ctx = Depends
                  db: Session = Depends(get_db)):
     a = _get_org_obj(db, Attempt, attempt_id, c)
     _session(db, a.session_id, c)
+    if a.status == "cancelled":
+        raise HTTPException(409, {"error": "attempt_cancelled", "message": "Deneme iptal edildi (ör. ölçüm onayı geri çekildi)"})
     # Dosyayı geçici yere yaz + özet
     org_dir = VIDEO_DIR / c.org_id
     org_dir.mkdir(parents=True, exist_ok=True)
@@ -913,13 +933,32 @@ def team_summary(team_id: str, test_code: str = "cmj", since: Optional[date] = N
 
 def integration_conn(authorization: str = Header(default=""), db: Session = Depends(get_db)) -> IntegrationConnection:
     if not authorization.startswith("Bearer "):
-        raise HTTPException(401, "token gerekli")
+        raise HTTPException(401, {"error": "missing_key", "message": "Authorization: Bearer <anahtar> gerekli"})
     conn = db.scalar(select(IntegrationConnection).where(
         IntegrationConnection.token_hash == token_hash(authorization[7:]),
         IntegrationConnection.provider == "futbolokulu", IntegrationConnection.status == "active"))
     if not conn:
-        raise HTTPException(401, "geçersiz bağlantı")
+        raise HTTPException(401, {"error": "invalid_key", "message": "Anahtar geçersiz, iptal edilmiş veya yenilenmiş"})
+    _rate_limit(conn.id)
     return conn
+
+
+# Entegrasyon anahtarı başına dakikada en fazla INTEGRATION_RPM istek (süreç içi, kayan pencere)
+INTEGRATION_RPM = int(os.environ.get("QL_INTEGRATION_RPM", "120"))
+_rate_hits: dict[str, list[float]] = {}
+
+
+def _rate_limit(key: str):
+    import time
+    now_s = time.monotonic()
+    hits = [t for t in _rate_hits.get(key, []) if now_s - t < 60]
+    if len(hits) >= INTEGRATION_RPM:
+        retry = max(1, int(60 - (now_s - hits[0])) + 1)
+        _rate_hits[key] = hits
+        raise HTTPException(429, {"error": "rate_limited", "message": f"Dakikada en fazla {INTEGRATION_RPM} istek"},
+                            headers={"Retry-After": str(retry)})
+    hits.append(now_s)
+    _rate_hits[key] = hits
 
 
 @app.post("/v1/integrations/futbolokulu/connect", status_code=201)
@@ -1036,7 +1075,8 @@ def put_mappings(body: MappingsIn, conn: IntegrationConnection = Depends(integra
                 newly_mapped_athletes.append(m.quadraId)
     if errors:
         db.rollback()
-        raise HTTPException(422, {"errors": errors})
+        raise HTTPException(422, {"error": "mapping_rejected", "message": "Eşleştirmelerin bir kısmı reddedildi; hiçbiri kaydedilmedi",
+                                  "errors": errors})
     db.flush()
     # Geçmişte ölçülüp sonradan eşlenen sonuçlar yeni aktarım kaydı olarak görünür
     for aid in newly_mapped_athletes:
@@ -1059,12 +1099,55 @@ def _dec_cursor(cur: Optional[str]) -> int:
         assert v == "v1"
         return int(seq)
     except Exception:
-        raise HTTPException(400, "geçersiz cursor")
+        raise HTTPException(400, {"error": "invalid_cursor", "message": "İmleç geçersiz; son geçerli nextCursor ile devam edin"})
+
+
+def _iso(dt: datetime) -> str:
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _result_item(db: Session, r: TestResult, athlete_ext: str, team_ext: Optional[str]) -> dict:
+    """Sonuç sözleşmesi, schemaVersion 2. Kodların anlamı: GET /v1/integrations/futbolokulu/dictionary."""
+    attempts = list(db.scalars(select(Attempt).where(Attempt.session_id == r.session_id,
+                                                     Attempt.athlete_id == r.athlete_id)))
+    used = [a for a in attempts if a.id in (r.attempt_ids or [])]
+    total = sum(a.status in ("valid", "retake_required", "review_required") for a in attempts)
+    sources = {a.source for a in used}
+    qualifier = ("manual" if sources == {"manual"} else "mixed" if "manual" in sources else "estimated")
+    params = dict((r.protocol.config or {}).get("params", {}))
+    metrics = []
+    for m in r.metrics or []:
+        item = {"code": m["code"], "value": m["value"], "unit": m["unit"], "method": m.get("method")}
+        if m.get("side"):
+            item["side"] = m["side"]
+        if m.get("params"):
+            item["params"] = m["params"]
+        item["qualifier"] = m.get("qualifier", qualifier)
+        metrics.append(item)
+    out = {
+        "schemaVersion": 2, "externalResultId": r.id, "revision": r.revision, "status": r.status,
+        "athleteExternalId": athlete_ext, "teamExternalId": team_ext,
+        "testCode": r.protocol.test_code, "protocolVersion": r.protocol.version,
+        "protocolParams": params,
+        "measuredAt": _iso(r.measured_at),
+        "validAttempts": r.valid_attempts, "totalAttempts": total,
+        "measurement": {"qualifier": qualifier,
+                        "algorithmVersion": next((a.algorithm_version for a in used if a.algorithm_version), None)},
+        "metrics": metrics,
+        "updatedAt": _iso(r.updated_at),
+    }
+    if r.status == "revoked":
+        out["revokeReason"] = r.revoke_reason or "insufficient_valid_attempts"
+    return out
 
 
 @app.get("/v1/integrations/futbolokulu/results")
 def integration_results(cursor: Optional[str] = None, limit: int = Query(100, ge=1, le=500),
                         conn: IntegrationConnection = Depends(integration_conn), db: Session = Depends(get_db)):
+    """Aktarım sırasına göre (ölçüm tarihine göre değil) değişen sonuçlar. Yeni, düzeltilen, geri çekilen ve
+    sonradan eşlenen sonuçlar bir sonraki çekimde görünür. Aynı sayfada bir sonuç bir kez, en güncel haliyle gelir."""
     after = _dec_cursor(cursor)
     amap = {m.athlete_id: m.external_id for m in db.scalars(select(AthleteMapping).where(AthleteMapping.connection_id == conn.id))}
     tmap = {m.team_id: m.external_id for m in db.scalars(select(TeamMapping).where(TeamMapping.connection_id == conn.id))}
@@ -1077,20 +1160,113 @@ def integration_results(cursor: Optional[str] = None, limit: int = Query(100, ge
     items, seen = [], set()
     for ch in changes:
         r = db.get(TestResult, ch.result_id)
-        if r.athlete_id not in amap or r.id in seen:
+        if r is None or r.athlete_id not in amap or r.id in seen:
             continue  # eşlenmemiş sporcu: eşlendiğinde yeni kayıt olarak gelir
         seen.add(r.id)
-        items.append({
-            "schemaVersion": 1, "externalResultId": r.id, "revision": r.revision, "status": r.status,
-            "athleteExternalId": amap[r.athlete_id], "teamExternalId": tmap.get(r.team_id),
-            "testCode": r.protocol.test_code, "protocolVersion": r.protocol.version,
-            "measuredAt": r.measured_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
-            "validAttempts": r.valid_attempts,
-            "metrics": [m for m in r.metrics if m["code"] == "jump_height"],
-        })
-    # aynı sayfada aynı sonuç birden çok değiştiyse en güncel hali tek kayıt olarak verilir
+        items.append(_result_item(db, r, amap[r.athlete_id], tmap.get(r.team_id)))
     next_seq = changes[-1].seq if changes else after
     return {"items": items, "nextCursor": _enc_cursor(next_seq), "hasMore": has_more}
+
+
+_DICTIONARY_PATH = Path(__file__).with_name("metric_dictionary.json")
+
+
+@app.get("/v1/integrations/futbolokulu/dictionary")
+def integration_dictionary(conn: IntegrationConnection = Depends(integration_conn)):
+    """Sürümlü test ve metrik sözlüğü: kodların ekrandaki anlamı, özet kuralı, karşılaştırma yönü ve koşulları."""
+    import json
+    return json.loads(_DICTIONARY_PATH.read_text(encoding="utf-8"))
+
+
+def _sandbox_org(db: Session, conn: IntegrationConnection) -> Organization:
+    org = db.get(Organization, conn.organization_id)
+    if not org.sandbox:
+        raise HTTPException(403, {"error": "not_sandbox", "message": "Senaryolar yalnız deneme kulübünün anahtarıyla çalışır"})
+    return org
+
+
+@app.get("/v1/integrations/futbolokulu/sandbox")
+def sandbox_info(conn: IntegrationConnection = Depends(integration_conn), db: Session = Depends(get_db)):
+    from . import fo_sandbox
+    return fo_sandbox.info(db, _sandbox_org(db, conn))
+
+
+@app.post("/v1/integrations/futbolokulu/sandbox/{scenario}")
+def sandbox_scenario(scenario: str, athleteExternalId: Optional[str] = None,
+                     conn: IntegrationConnection = Depends(integration_conn), db: Session = Depends(get_db)):
+    from . import fo_sandbox
+    org = _sandbox_org(db, conn)
+    try:
+        return fo_sandbox.run_scenario(db, org, scenario, athleteExternalId)
+    except LookupError as e:
+        db.rollback()
+        raise HTTPException(404, {"error": "not_found", "message": str(e)})
+
+
+class AthleteLinkIn(BaseModel):
+    athlete_id: str
+    external_id: str = Field(min_length=1, max_length=100)
+
+
+@app.post("/v1/integrations/futbolokulu/athlete-links")
+def link_fo_athlete(body: AthleteLinkIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Yönetici, önceden açılmış Quadra Lab profilini FutbolOkulu sporcusuna bağlar. Sporcunun geçmiş
+    sonuçları bir sonraki sonuç çekiminde aktarılır. Çekimin bu dış kimlik için otomatik açtığı ve henüz
+    ölçümü olmayan profil varsa, üyelikleri bu profile taşınır ve o profil silinir."""
+    require_admin(c)
+    P.require_feature(db.get(Organization, c.org_id), "futbolokulu")
+    conn = _fo_conn(db, c)
+    if conn is None:
+        raise HTTPException(409, "önce FutbolOkulu bağlantısı kurun")
+    target = _athlete(db, body.athlete_id, c)
+    ext = body.external_id.strip()
+    by_int = db.scalar(select(AthleteMapping).where(AthleteMapping.connection_id == conn.id,
+                                                    AthleteMapping.athlete_id == target.id))
+    if by_int and by_int.external_id != ext:
+        raise HTTPException(409, {"error": "quadra_id_already_mapped", "message": "Bu profil başka bir FutbolOkulu sporcusuna bağlı"})
+    by_ext = db.scalar(select(AthleteMapping).where(AthleteMapping.connection_id == conn.id,
+                                                    AthleteMapping.external_id == ext))
+    merged = None
+    if by_ext and by_ext.athlete_id != target.id:
+        other = db.get(Athlete, by_ext.athlete_id)
+        has_data = db.scalar(select(func.count()).select_from(Attempt).where(Attempt.athlete_id == other.id)) or \
+            db.scalar(select(func.count()).select_from(TestResult).where(TestResult.athlete_id == other.id))
+        if has_data:
+            raise HTTPException(409, {"error": "external_id_already_mapped",
+                                      "message": "Bu FutbolOkulu sporcusu ölçümü olan başka bir profile bağlı"})
+        target_teams = {tm.team_id for tm in db.scalars(select(TeamMembership).where(
+            TeamMembership.athlete_id == target.id, TeamMembership.end_date.is_(None)))}
+        for tm in db.scalars(select(TeamMembership).where(TeamMembership.athlete_id == other.id)):
+            if tm.end_date is None and tm.team_id not in target_teams:
+                for old in db.scalars(select(TeamMembership).where(TeamMembership.athlete_id == target.id,
+                                                                   TeamMembership.end_date.is_(None))):
+                    old.end_date = date.today() - timedelta(days=1)
+                tm.athlete_id = target.id
+            else:
+                db.delete(tm)
+        for sp in db.scalars(select(SessionParticipant).where(SessionParticipant.athlete_id == other.id)):
+            db.delete(sp)
+        db.delete(by_ext)
+        db.flush()
+        if other.consent_withdrawn_at and not target.consent_withdrawn_at:
+            target.consent_withdrawn_at = other.consent_withdrawn_at
+        db.delete(other)
+        merged = other.id
+        by_ext = None
+    queued = 0
+    if not by_ext:
+        db.add(AthleteMapping(connection_id=conn.id, athlete_id=target.id, external_id=ext))
+        db.flush()
+        for r in db.scalars(select(TestResult).where(TestResult.athlete_id == target.id)):
+            db.add(ResultChange(organization_id=c.org_id, result_id=r.id, connection_id=conn.id))
+            queued += 1
+    summ = dict(conn.last_sync_summary or {})
+    if summ.get("pending_matches"):
+        summ["pending_matches"] = [p for p in summ["pending_matches"] if p.get("external_id") != ext]
+        conn.last_sync_summary = summ
+    db.commit()
+    return {"ok": True, "athlete_id": target.id, "external_id": ext, "results_queued": queued,
+            "merged_placeholder": merged}
 
 
 @app.get("/healthz")
