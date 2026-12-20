@@ -10,6 +10,9 @@ services:
     env_file: .env
     environment:
       QL_DATA_DIR: /data
+    # Paylaşılan sunucuda diğer siteleri yavaşlatmamak için sınır (çekirdek ve bellek)
+    cpus: ${QL_API_CPUS:-1.0}
+    mem_limit: ${QL_API_MEM:-2g}
     volumes:
       - qldata:/data
     ports:
