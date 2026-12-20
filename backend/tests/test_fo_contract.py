@@ -277,3 +277,8 @@ def test_sandbox_reassign(env):
     assert out["from"]["status"] == "revoked" and out["to"]["status"] == "published"
     assert out["from"]["externalResultId"] != out["to"]["externalResultId"]
     db.close()
+
+
+def test_fo_sync_all_runs_connected_pro_clubs(env):
+    # env'deki bağlantı sahte FutbolOkulu sunucusuna bağlı; sandbox kulübü atlanır
+    assert main.fo_sync_all() >= 1

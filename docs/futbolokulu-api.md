@@ -324,4 +324,4 @@ Deneme kulübü gerektiğinde sıfırdan kurulup yeni anahtar üretilebilir.
 - [x] Sporcu kimlikleri sezonlar arası kalıcı mı? Evet, FutbolOkulu ekibi kalıcı kimlik kullanılmasını istedi.
 - [ ] Veli onayı FutbolOkulu’nda tutulabilir mi, yoksa Quadra Lab’de mi alınmalı?
 - [ ] Bir antrenörün birden çok kulüpte görevi olabiliyor mu? Quadra Lab’de bir e-posta tek kullanıcıya karşılık gelir.
-- [ ] Değişiklikleri itmek için webhook mümkün mü? Şimdilik Quadra Lab günde bir kez ve elle tetiklenince çeker.
+- [ ] Değişiklikleri itmek için webhook mümkün mü? Quadra Lab saatte bir otomatik ve elle tetiklenince çeker.

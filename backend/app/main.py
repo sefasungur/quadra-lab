@@ -9,6 +9,9 @@ import secrets
 import shutil
 import statistics
 import tempfile
+import threading
+import time
+import logging
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -34,6 +37,7 @@ from .services import (check_password, issue_token, token_hash, recompute_result
                        seed_reference_data, utcnow)
 from . import worker
 
+log = logging.getLogger("quadra.api")
 MAX_UPLOAD_BYTES = int(os.environ.get("QL_MAX_UPLOAD_MB", "200")) * 1024 * 1024
 
 
@@ -47,7 +51,47 @@ async def lifespan(_app):
         db.close()
     if os.environ.get("QL_INLINE_WORKER", "1") == "1":
         worker.start_inline_worker()
+    if FO_SYNC_MINUTES > 0 and os.environ.get("QL_INLINE_WORKER", "1") == "1":
+        threading.Thread(target=_fo_sync_loop, name="fo-sync", daemon=True).start()
     yield
+
+
+FO_SYNC_MINUTES = int(os.environ.get("QL_FO_SYNC_MINUTES", "60"))
+
+
+def fo_sync_all() -> int:
+    """FutbolOkulu anahtarı girilmiş her Pro kulübün kadrosunu ve antrenör yetkilerini çeker.
+    Bir kulüpteki hata diğerlerini durdurmaz; hata olursa o kulüpte hiçbir şey değişmez."""
+    from .futbolokulu_sync import FoClient, sync
+    done = 0
+    db = SessionLocal()
+    try:
+        conns = db.scalars(select(IntegrationConnection).where(
+            IntegrationConnection.provider == "futbolokulu", IntegrationConnection.status == "active",
+            IntegrationConnection.remote_token.is_not(None))).all()
+        for conn in conns:
+            org = db.get(Organization, conn.organization_id)
+            if org is None or org.sandbox or not P.rules(org)["features"].get("futbolokulu"):
+                continue
+            try:
+                sync(db, conn, FoClient(conn.remote_base_url or FO_BASE_URL, conn.remote_token, transport=_fo_transport))
+                done += 1
+            except Exception as e:  # noqa: BLE001
+                db.rollback()
+                log.warning("FutbolOkulu otomatik çekim hatası (%s): %s", conn.organization_id, e)
+    finally:
+        db.close()
+    return done
+
+
+def _fo_sync_loop():
+    time.sleep(60)
+    while True:
+        try:
+            fo_sync_all()
+        except Exception as e:  # noqa: BLE001
+            log.warning("FutbolOkulu otomatik çekim döngüsü: %s", e)
+        time.sleep(FO_SYNC_MINUTES * 60)
 
 
 app = FastAPI(title="Quadra Lab API", version="0.1.0", lifespan=lifespan)
