@@ -32,14 +32,17 @@ export function createMockApi(): Api {
   const teams: Team[] = [
     { id: 'team_u14a', name: 'U14 A', age_group: 'U14' },
     { id: 'team_u14b', name: 'U14 B', age_group: 'U14' },
+    { id: 'team_u12', name: 'U12', age_group: 'U12' },
   ];
   const names = [
     ['Ali', 'Yılmaz', 7], ['Burak', 'Kaya', 9], ['Can', 'Demir', 10], ['Deniz', 'Şahin', 4],
     ['Emre', 'Çelik', 1], ['Furkan', 'Öztürk', 11], ['Mert', 'Arslan', 5], ['Kerem', 'Doğan', 8],
+    ['Ozan', 'Kurt', 3], ['Yusuf', 'Aydın', 6], ['Arda', 'Koç', 14], ['Efe', 'Polat', 17],
+    ['Baran', 'Er', 2], ['Kaan', 'Taş', 12], ['Umut', 'Yıldız', 15],
   ] as const;
   const athletes: (Athlete & { team_id: string })[] = names.map(([f, l, n], i) => ({
     id: `ath_${i}`, first_name: f, last_name: l, name: `${f} ${l}`, birth_year: 2012, jersey_number: n,
-    team_id: 'team_u14a',
+    team_id: i < 8 ? 'team_u14a' : i < 12 ? 'team_u14b' : 'team_u12',
   }));
   const sessions: TestSession[] = [];
   const attempts: Attempt[] = [];
@@ -50,10 +53,11 @@ export function createMockApi(): Api {
   past.forEach((d, k) => {
     const sid = `ses_past${k}`;
     athletes.forEach((a, i) => {
+      if (i >= 8 && k === 0) return;
       const base = 22 + (i * 7) % 11;
       const v = Math.round((base + k * 1.2 + ((i + k) % 3) * 0.4) * 10) / 10;
       results.push({
-        id: id('qlr'), athlete_id: a.id, team_id: 'team_u14a', session_id: sid, test_code: 'cmj',
+        id: id('qlr'), athlete_id: a.id, team_id: a.team_id, session_id: sid, test_code: 'cmj',
         protocol_version: 1, measured_at: `${d}T15:00:00Z`, valid_attempts: 2,
         metrics: [{ code: 'jump_height', value: v, unit: 'cm', method: 'flight_time' },
                   { code: 'flight_time', value: Math.round(Math.sqrt((v / 100) * 8 / G) * 1000), unit: 'ms' }],
@@ -63,7 +67,7 @@ export function createMockApi(): Api {
     sessions.push({
       id: sid, team_id: 'team_u14a', session_date: d, status: 'closed', test_code: 'cmj',
       protocol: PROTOCOL as any,
-      participants: athletes.map((a, i): Participant => ({
+      participants: athletes.filter((a) => a.team_id === 'team_u14a').map((a, i): Participant => ({
         athlete: a, position: i, status: 'completed', valid_attempts: 2, required_valid_attempts: 2,
         attempts: [], result: null,
       })),
@@ -126,6 +130,16 @@ export function createMockApi(): Api {
     },
     async createTeam(name, age_group) { const t = { id: id('team'), name, age_group }; teams.push(t); return t; },
     async teamAthletes(tid) { await wait(100); return athletes.filter((a) => a.team_id === tid); },
+    async athletes(tid) {
+      await wait(80);
+      return athletes.filter((a) => !tid || a.team_id === tid).map((a) => {
+        const rs = results.filter((r) => r.athlete_id === a.id && r.status === 'published')
+          .sort((x, y) => x.measured_at.localeCompare(y.measured_at));
+        const pick = (r?: Result) => (r ? { value: r.metrics[0].value, measured_at: r.measured_at } : null);
+        return { ...a, team_name: teams.find((t) => t.id === a.team_id)?.name ?? '', last_cmj: pick(rs[rs.length - 1]),
+          prev_cmj: pick(rs[rs.length - 2]), cmj_count: rs.length };
+      }).sort((x, y) => x.name.localeCompare(y.name, 'tr'));
+    },
     async createAthlete(a) {
       const x = { id: id('ath'), name: `${a.first_name} ${a.last_name}`, ...a } as any;
       athletes.push(x); return x;

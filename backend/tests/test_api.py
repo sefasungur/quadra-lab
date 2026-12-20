@@ -137,6 +137,11 @@ def test_full_flow(env):
     histrev = client.get(f"/v1/results/{res['id']}/history", headers=h).json()
     assert [x["revision"] for x in histrev] == [1, 2, 3] and histrev[1]["changed_by"]
 
+    # Sporcu listesi: takım ve son CMJ
+    lst = {x["id"]: x for x in client.get(f"/v1/athletes?team_id={team['id']}", headers=h).json()}
+    assert lst[ath[0]["id"]]["last_cmj"]["value"] > 0 and lst[ath[0]["id"]]["team_name"] == "U14"
+    assert client.get("/v1/athletes?q=vel", headers=h).json()[0]["first_name"] == "Veli"
+
     # Oturum özeti
     summ = client.get(f"/v1/sessions/{sid}/summary", headers=h).json()
     assert len(summ["completed"]) == 1 and len(summ["missing"]) == 1

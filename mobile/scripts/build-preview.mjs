@@ -48,12 +48,11 @@ aside li{margin-bottom:6px}
 <h1>Quadra Lab <span>CMJ pilotu</span></h1>
 <p>Android uygulamanın ekranları, demo verisiyle. Tıklayarak gezebilirsin.</p>
 <ol>
-<li>Takım seç, “CMJ oturumu başlat”.</li>
-<li>Katılımcıları seç, çekim kurulumunu gör.</li>
-<li>Sıradaki sporcu için “Çekime başla”, kırmızı tuşla kaydı başlat ve bitir.</li>
-<li>Analiz sonucu birkaç saniyede gelir; bazı çekimler bilerek “yeniden çekim” ister.</li>
-<li>Denemeye dokun: yanlış sporcuya taşı veya elle süre gir.</li>
-<li>Oturum özeti ve sporcu gelişim grafiği.</li>
+<li>Testler ekranı: 12 test kutu kutu, aktif olan CMJ hareket ediyor, diğerleri pasif. Arama ve kategori filtresi.</li>
+<li>Bir teste dokun: büyük hareket animasyonu, protokol, grup seçip “Oturumu başlat”.</li>
+<li>Alt menü: Gruplar, Sporcular, Oturumlar; ortadaki şimşek hızlı CMJ testi. Listelerde arama, filtre ve sıralama.</li>
+<li>Oturumda “Çekime başla”, kırmızı tuşla kaydı başlat ve bitir; sonuç birkaç saniyede gelir.</li>
+<li>Sol üstteki profil dairesi profil ekranını açar.</li>
 </ol>
 <p class="note">Önizlemede kamera canlandırmadır ve ölçümler örnektir. Telefonda gerçek kamera ve sunucu analizi çalışır.</p>
 </aside>

@@ -111,3 +111,11 @@ export interface Me {
   role: 'admin' | 'coach';
   organization: { id: string; name: string };
 }
+
+export interface AthleteRow extends Athlete {
+  team_id: string;
+  team_name: string;
+  last_cmj: { value: number; measured_at: string } | null;
+  prev_cmj: { value: number; measured_at: string } | null;
+  cmj_count: number;
+}

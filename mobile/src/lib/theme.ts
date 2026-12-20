@@ -1,18 +1,27 @@
 export const C = {
-  bg: '#0B1220',
-  surface: '#131C2E',
-  surface2: '#1B2740',
-  line: '#26334F',
+  bg: '#060A13',
+  surface: '#0D1422',
+  surface2: '#141D30',
+  glass: 'rgba(255,255,255,0.045)',
+  line: '#1D2840',
+  lineSoft: 'rgba(255,255,255,0.07)',
   text: '#F2F5FA',
-  muted: '#8B97AD',
+  muted: '#7F8BA3',
+  faint: '#4A5670',
   lime: '#C6FF3D',
   limeInk: '#0B1220',
+  limeSoft: 'rgba(198,255,61,0.12)',
   purple: '#7A2B87',
-  purpleSoft: '#B36BC0',
+  purpleSoft: '#C07ACD',
+  cyan: '#5CE1E6',
   danger: '#FF6B6B',
   warn: '#FFC24B',
   ok: '#C6FF3D',
 };
+
+export const glow = (color: string, radius = 18, opacity = 0.45) => ({
+  shadowColor: color, shadowOpacity: opacity, shadowRadius: radius, shadowOffset: { width: 0, height: 0 }, elevation: 8,
+});
 
 export const R = { sm: 8, md: 14, lg: 20 };
 

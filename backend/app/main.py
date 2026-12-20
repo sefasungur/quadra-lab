@@ -196,6 +196,39 @@ def create_athlete(body: AthleteIn, c: Ctx = Depends(ctx), db: Session = Depends
     return _athlete_out(a)
 
 
+@app.get("/v1/athletes")
+def list_athletes(team_id: Optional[str] = None, q: Optional[str] = None, c: Ctx = Depends(ctx),
+                  db: Session = Depends(get_db)):
+    """Sporcu listesi: güncel takım, son iki CMJ sonucu (değişim için)."""
+    today = date.today()
+    teams = {t.id: t for t in db.scalars(select(Team).where(Team.organization_id == c.org_id)) if c.can_team(t.id)}
+    tms = db.scalars(select(TeamMembership).where(TeamMembership.team_id.in_(list(teams)),
+                                                  TeamMembership.start_date <= today,
+                                                  (TeamMembership.end_date.is_(None)) | (TeamMembership.end_date >= today)))
+    team_of = {tm.athlete_id: tm.team_id for tm in tms}
+    if team_id:
+        team_of = {a: t for a, t in team_of.items() if t == team_id}
+    athletes = list(db.scalars(select(Athlete).where(Athlete.id.in_(list(team_of)))))
+    if q:
+        ql = q.lower()
+        athletes = [a for a in athletes if ql in f"{a.first_name} {a.last_name}".lower()]
+    res = {}
+    for r in db.scalars(select(TestResult).join(ProtocolVersion)
+                        .where(TestResult.athlete_id.in_([a.id for a in athletes]), TestResult.status == "published",
+                               ProtocolVersion.test_code == "cmj").order_by(TestResult.measured_at)):
+        res.setdefault(r.athlete_id, []).append(r)
+    out = []
+    for a in athletes:
+        rs = res.get(a.id, [])
+        val = lambda r: next(m["value"] for m in r.metrics if m["code"] == "jump_height")
+        out.append({**_athlete_out(a), "team_id": team_of[a.id], "team_name": teams[team_of[a.id]].name,
+                    "last_cmj": ({"value": val(rs[-1]), "measured_at": rs[-1].measured_at.isoformat()} if rs else None),
+                    "prev_cmj": ({"value": val(rs[-2]), "measured_at": rs[-2].measured_at.isoformat()} if len(rs) > 1 else None),
+                    "cmj_count": len(rs)})
+    out.sort(key=lambda x: x["name"])
+    return out
+
+
 class MoveIn(BaseModel):
     team_id: str
 

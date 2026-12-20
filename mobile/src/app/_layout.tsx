@@ -25,13 +25,15 @@ function Gate() {
       screenOptions={{
         headerStyle: { backgroundColor: C.bg },
         headerTintColor: C.text,
-        headerTitleStyle: { fontWeight: '700' },
+        headerTitleStyle: { fontWeight: '800' },
         headerShadowVisible: false,
         contentStyle: { backgroundColor: C.bg },
+        animation: 'slide_from_right',
       }}
     >
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="login" options={{ headerShown: false }} />
-      <Stack.Screen name="index" options={{ title: 'Quadra Lab' }} />
+      <Stack.Screen name="test/[code]" options={{ headerShown: false }} />
       <Stack.Screen name="session/[id]/capture" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
     </Stack>
   );

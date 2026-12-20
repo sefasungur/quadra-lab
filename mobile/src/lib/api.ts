@@ -1,5 +1,5 @@
 import type {
-  Athlete, Attempt, Me, Result, SessionListItem, Team, TeamSummary, TestSession,
+  AthleteRow, Athlete, Attempt, Me, Result, SessionListItem, Team, TeamSummary, TestSession,
 } from './types';
 import { createMockApi } from './mock';
 
@@ -9,6 +9,7 @@ export interface Api {
   teams(): Promise<Team[]>;
   createTeam(name: string, ageGroup?: string): Promise<Team>;
   teamAthletes(teamId: string): Promise<Athlete[]>;
+  athletes(teamId?: string): Promise<AthleteRow[]>;
   createAthlete(a: { first_name: string; last_name: string; birth_year?: number; jersey_number?: number; team_id: string }): Promise<Athlete>;
   sessions(teamId?: string): Promise<SessionListItem[]>;
   createSession(teamId: string, athleteIds?: string[]): Promise<TestSession>;
@@ -59,6 +60,7 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null): A
     teams: () => req('GET', '/v1/teams'),
     createTeam: (name, age_group) => req('POST', '/v1/teams', { name, age_group }),
     teamAthletes: (id) => req('GET', `/v1/teams/${id}/athletes`),
+    athletes: (teamId) => req('GET', `/v1/athletes${teamId ? `?team_id=${teamId}` : ''}`),
     createAthlete: (a) => req('POST', '/v1/athletes', a),
     sessions: (teamId) => req('GET', `/v1/sessions${teamId ? `?team_id=${teamId}` : ''}`),
     createSession: (team_id, athlete_ids) => req('POST', '/v1/sessions', { team_id, test_code: 'cmj', athlete_ids }),
