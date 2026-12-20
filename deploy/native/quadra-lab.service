@@ -1,0 +1,24 @@
+[Unit]
+Description=Quadra Lab API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=quadra
+Group=quadra
+WorkingDirectory=/opt/quadra-lab/backend
+EnvironmentFile=/opt/quadra-lab/deploy/.env
+Environment=QL_DATA_DIR=/var/lib/quadra-lab
+ExecStart=/opt/quadra-lab/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port ${QL_API_PORT} --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=3
+# Aynı sunucudaki diğer siteler yavaşlamasın diye kaynak sınırı
+CPUQuota=100%
+MemoryMax=2G
+Nice=5
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
