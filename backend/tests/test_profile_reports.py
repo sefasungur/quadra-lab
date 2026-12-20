@@ -46,7 +46,13 @@ def env():
         orgs[key] = (org, admin)
     org, admin = orgs["p"]
     team = Team(organization_id=org.id, name="U14", age_group="U14")
-    db.add(team); db.flush()
+    other = Team(organization_id=org.id, name="U12", age_group="U12")
+    db.add_all([team, other]); db.flush()
+    # pcoach-p U14'ten, pcoach2 yalnız U12'den sorumlu
+    db.query(Membership).filter_by(organization_id=org.id, role="coach").update({"team_ids": [team.id]})
+    coach2 = User(name="Diğer antrenör", email="pcoach2-p@t", password_hash=hash_password("pw"))
+    db.add(coach2); db.flush()
+    db.add(Membership(user_id=coach2.id, organization_id=org.id, role="coach", team_ids=[other.id]))
     now = datetime.now(timezone.utc)
     by = now.year - 13  # hepsi ölçüm anında 13 yaşında
     athletes = []
@@ -64,7 +70,7 @@ def env():
     db.close()
     with TestClient(main.app) as client:
         h = {}
-        for name in ("padmin-p", "pcoach-p", "padmin-q"):
+        for name in ("padmin-p", "pcoach-p", "pcoach2-p", "padmin-q"):
             tok = client.post("/v1/auth/login", json={"email": f"{name}@t", "password": "pw"}).json()["token"]
             h[name] = {"Authorization": f"Bearer {tok}"}
         yield client, h, ids
@@ -179,3 +185,18 @@ def test_deepseek_client_parsing(monkeypatch):
     assert reports._ai_report(facts) is None
     reply.update(finish="stop", content='{"headline": "eksik"}')
     assert reports._ai_report(facts) is None
+
+
+def test_coach_sees_only_own_athletes(env):
+    client, h, ids = env
+    other = h["pcoach2-p"]
+    # başka takımın antrenörü sporcuyu, profilini, sonuçlarını, raporlarını göremez
+    for path in (f"/v1/athletes/{ids['star']}/profile", f"/v1/athletes/{ids['star']}/results",
+                 f"/v1/athletes/{ids['star']}/reports"):
+        assert client.get(path, headers=other).status_code == 404, path
+    assert client.post(f"/v1/athletes/{ids['star']}/reports", headers=other).status_code == 404
+    assert client.get("/v1/athletes", headers=other).json() == []
+    assert [t["name"] for t in client.get("/v1/teams", headers=other).json()] == ["U12"]
+    # sorumlu antrenör ve yönetici görür
+    assert len(client.get("/v1/athletes", headers=h["pcoach-p"]).json()) == 6
+    assert client.get(f"/v1/athletes/{ids['star']}/profile", headers=h["padmin-p"]).status_code == 200

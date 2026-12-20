@@ -211,6 +211,11 @@ class IntegrationConnection(Base):
     status: Mapped[str] = mapped_column(String(20), default="active")
     authorized_by: Mapped[Optional[str]] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # FutbolOkulu'ndan veri çekmek için (kulüp yöneticisinin FutbolOkulu panelinden aldığı anahtar)
+    remote_base_url: Mapped[Optional[str]] = mapped_column(String(300))
+    remote_token: Mapped[Optional[str]] = mapped_column(String(500))
+    last_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_sync_summary: Mapped[Optional[dict]] = mapped_column(JSON)
 
 
 class TeamMapping(Base):

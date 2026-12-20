@@ -10,7 +10,7 @@ import shutil
 import statistics
 import tempfile
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -61,7 +61,8 @@ class Ctx:
     team_ids: list
 
     def can_team(self, team_id: str) -> bool:
-        return self.role == "admin" or not self.team_ids or team_id in self.team_ids
+        # Antrenör yalnız sorumlu olduğu takımlarda işlem yapar; boş liste hiçbir takım demektir.
+        return self.role == "admin" or team_id in self.team_ids
 
 
 def ctx(authorization: str = Header(default=""), x_org_id: Optional[str] = Header(default=None),
@@ -99,6 +100,21 @@ def _team(db, team_id, c: Ctx) -> Team:
     if not c.can_team(t.id):
         raise HTTPException(403, "bu takım için yetki yok")
     return t
+
+
+def _athlete(db, athlete_id, c: Ctx) -> Athlete:
+    """Sporcu, kulüpte ve (antrenör için) sorumlu olduğu bir takımın güncel kadrosunda olmalı.
+    Aksi durumda varlığı sızdırılmaz: 404."""
+    a = _get_org_obj(db, Athlete, athlete_id, c)
+    if c.role != "admin":
+        today = date.today()
+        tm = db.scalar(select(TeamMembership).where(
+            TeamMembership.athlete_id == a.id, TeamMembership.team_id.in_(c.team_ids or ["-"]),
+            TeamMembership.start_date <= today,
+            (TeamMembership.end_date.is_(None)) | (TeamMembership.end_date >= today)))
+        if tm is None:
+            raise HTTPException(404, "bulunamadı")
+    return a
 
 
 def _session(db, session_id, c: Ctx) -> TestSession:
@@ -323,12 +339,12 @@ class MoveIn(BaseModel):
 @app.post("/v1/athletes/{athlete_id}/move-team")
 def move_athlete(athlete_id: str, body: MoveIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     require_admin(c)
-    a = _get_org_obj(db, Athlete, athlete_id, c)
+    a = _athlete(db, athlete_id, c)
     _team(db, body.team_id, c)
     today = date.today()
     for tm in db.scalars(select(TeamMembership).where(TeamMembership.athlete_id == a.id,
                                                       TeamMembership.end_date.is_(None))):
-        tm.end_date = today
+        tm.end_date = today - timedelta(days=1)  # bitiş dahil; yeni takım bugün başlar
     db.add(TeamMembership(team_id=body.team_id, athlete_id=a.id, start_date=today))
     db.commit()
     return {"ok": True}
@@ -471,7 +487,7 @@ def participant_action(session_id: str, athlete_id: str, body: ParticipantAction
 def add_participant(session_id: str, athlete_id: str = Query(...),
                     c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     s = _session(db, session_id, c)
-    _get_org_obj(db, Athlete, athlete_id, c)
+    _athlete(db, athlete_id, c)
     if not any(p.athlete_id == athlete_id for p in s.participants):
         s.participants.append(SessionParticipant(athlete_id=athlete_id, position=len(s.participants)))
         db.commit()
@@ -610,7 +626,7 @@ def reassign_attempt(attempt_id: str, body: ReassignIn, c: Ctx = Depends(ctx), d
     geri çekilir (revoked), yeni sporcunun sonucu oluşturulur/güncellenir."""
     a = _get_org_obj(db, Attempt, attempt_id, c)
     s = _session(db, a.session_id, c)
-    _get_org_obj(db, Athlete, body.athlete_id, c)
+    _athlete(db, body.athlete_id, c)
     if a.athlete_id == body.athlete_id:
         return _attempt_out(a)
     if not any(p.athlete_id == body.athlete_id for p in s.participants):
@@ -665,7 +681,7 @@ def review_attempt(attempt_id: str, body: ReviewIn, c: Ctx = Depends(ctx), db: S
 
 @app.get("/v1/athletes/{athlete_id}/results")
 def athlete_results(athlete_id: str, test_code: str = "cmj", c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
-    a = _get_org_obj(db, Athlete, athlete_id, c)
+    a = _athlete(db, athlete_id, c)
     rows = db.scalars(select(TestResult).join(ProtocolVersion)
                       .where(TestResult.athlete_id == a.id, TestResult.status == "published",
                              ProtocolVersion.test_code == test_code)
@@ -676,7 +692,7 @@ def athlete_results(athlete_id: str, test_code: str = "cmj", c: Ctx = Depends(ct
 @app.get("/v1/athletes/{athlete_id}/profile")
 def get_athlete_profile(athlete_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     """Tüm testler tek profilde: son değer, değişim, takım medyanı, yaş grubu karşılaştırması."""
-    a = _get_org_obj(db, Athlete, athlete_id, c)
+    a = _athlete(db, athlete_id, c)
     return athlete_profile(db, a)
 
 
@@ -698,7 +714,7 @@ def _report_out(r: AthleteReport) -> dict:
 
 @app.post("/v1/athletes/{athlete_id}/reports", status_code=201)
 def create_report(athlete_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
-    a = _get_org_obj(db, Athlete, athlete_id, c)
+    a = _athlete(db, athlete_id, c)
     facts = report_facts(athlete_profile(db, a))
     rep, generator = generate_report(facts)
     r = AthleteReport(organization_id=c.org_id, athlete_id=a.id, created_by=c.user.id,
@@ -710,7 +726,7 @@ def create_report(athlete_id: str, c: Ctx = Depends(ctx), db: Session = Depends(
 
 @app.get("/v1/athletes/{athlete_id}/reports")
 def list_reports(athlete_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
-    a = _get_org_obj(db, Athlete, athlete_id, c)
+    a = _athlete(db, athlete_id, c)
     rows = db.scalars(select(AthleteReport).where(AthleteReport.athlete_id == a.id)
                       .order_by(AthleteReport.created_at.desc()))
     return [_report_out(r) for r in rows]
@@ -719,6 +735,8 @@ def list_reports(athlete_id: str, c: Ctx = Depends(ctx), db: Session = Depends(g
 @app.get("/v1/results/{result_id}/history")
 def result_history(result_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     r = _get_org_obj(db, TestResult, result_id, c)
+    if not c.can_team(r.team_id):
+        _athlete(db, r.athlete_id, c)
     revs = db.scalars(select(ResultRevision).where(ResultRevision.result_id == r.id).order_by(ResultRevision.revision))
     return [{"revision": v.revision, "changed_by": v.changed_by, "changed_at": v.changed_at.isoformat(),
              "reason": v.reason, "old": v.old_value, "new": v.new_value} for v in revs]
@@ -780,6 +798,66 @@ def connect_futbolokulu(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     db.add(conn)
     db.commit()
     return {"connection_id": conn.id, "token": tok}
+
+
+FO_BASE_URL = os.environ.get("QL_FO_BASE_URL", "https://futbolokulu.org/api/quadra/v1")
+_fo_transport = None  # testlerde sahte FutbolOkulu sunucusu
+
+
+class FoSourceIn(BaseModel):
+    api_key: str = Field(min_length=10, max_length=500)
+
+
+def _fo_conn(db, c: Ctx) -> Optional[IntegrationConnection]:
+    return db.scalar(select(IntegrationConnection).where(
+        IntegrationConnection.organization_id == c.org_id, IntegrationConnection.provider == "futbolokulu",
+        IntegrationConnection.status == "active").order_by(IntegrationConnection.created_at.desc()))
+
+
+@app.put("/v1/integrations/futbolokulu/source")
+def set_fo_source(body: FoSourceIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Kulüp yöneticisi FutbolOkulu panelinden aldığı kulüp anahtarını girer. Adres sunucu
+    ayarındadır (QL_FO_BASE_URL); kullanıcı başka bir adres veremez."""
+    require_admin(c)
+    from .futbolokulu_sync import FoClient, FoError
+    try:
+        club = FoClient(FO_BASE_URL, body.api_key, transport=_fo_transport).club()
+    except FoError as e:
+        raise HTTPException(400, str(e))
+    conn = _fo_conn(db, c)
+    if conn is None:
+        conn = IntegrationConnection(organization_id=c.org_id, provider="futbolokulu",
+                                     token_hash=token_hash("qli_" + secrets.token_urlsafe(32)), authorized_by=c.user.id)
+        db.add(conn)
+    conn.remote_base_url, conn.remote_token = FO_BASE_URL, body.api_key
+    db.commit()
+    return {"connected": True, "club": club.get("name")}
+
+
+@app.post("/v1/integrations/futbolokulu/sync")
+def run_fo_sync(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Takımları, sporcuları ve antrenör sorumluluklarını FutbolOkulu'ndan çeker."""
+    require_admin(c)
+    from .futbolokulu_sync import FoClient, FoError, sync
+    conn = _fo_conn(db, c)
+    if conn is None or not conn.remote_token:
+        raise HTTPException(409, "önce FutbolOkulu anahtarını girin")
+    try:
+        return sync(db, conn, FoClient(conn.remote_base_url or FO_BASE_URL, conn.remote_token, transport=_fo_transport))
+    except FoError as e:
+        db.rollback()
+        raise HTTPException(502, str(e))
+    except KeyError as e:
+        db.rollback()
+        raise HTTPException(502, f"FutbolOkulu yanıtında beklenen alan yok: {e}")
+
+
+@app.get("/v1/integrations/futbolokulu/status")
+def fo_status(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    conn = _fo_conn(db, c)
+    return {"connected": bool(conn and conn.remote_token),
+            "last_sync_at": conn.last_sync_at.isoformat() if conn and conn.last_sync_at else None,
+            "last_sync": conn.last_sync_summary if conn else None}
 
 
 class MappingItem(BaseModel):
