@@ -23,6 +23,7 @@ export default function AthleteScreen() {
   const router = useRouter();
   const [p, setP] = useState<AthleteProfile | null>(null);
   const [reports, setReports] = useState<AthleteReport[]>([]);
+  const [gridW, setGridW] = useState(0);
 
   useFocusEffect(useCallback(() => {
     api.athleteProfile(id).then(setP);
@@ -127,14 +128,14 @@ export default function AthleteScreen() {
 
         {/* Tüm testler */}
         <SectionTitle>Test profili · {p.measured_count}/{p.tests.length}</SectionTitle>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {p.tests.map((t) => {
+        <View onLayout={(e) => setGridW(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {gridW > 0 && p.tests.map((t) => {
             const cat = CATALOG.find((c) => c.code === t.code);
             return (
-              <View key={t.code} style={{ width: '23.3%', borderRadius: 14, padding: 7, gap: 2, backgroundColor: t.measured ? C.surface : alpha(C.surface, 0.55),
+              <View key={t.code} style={{ width: Math.floor((gridW - 16) / 3), minWidth: 0, borderRadius: 14, padding: 8, gap: 2, backgroundColor: t.measured ? C.surface : alpha(C.surface, 0.55),
                 borderWidth: 1, borderColor: t.measured ? alpha(C.lime, 0.35) : C.lineSoft }}>
                 <View style={{ alignItems: 'center', opacity: t.measured ? 1 : 0.35 }}>
-                  <MotionFigure motion={cat?.motion ?? 'cmj'} size={40} playing={false} dim={!t.measured} showGround={false} />
+                  <MotionFigure motion={cat?.motion ?? 'cmj'} size={46} playing={false} dim={!t.measured} showGround={false} />
                 </View>
                 <Text style={{ color: t.measured ? C.text : C.faint, fontWeight: '800', fontSize: 11 }} numberOfLines={1}>{cat?.short ?? t.name}</Text>
                 <Text style={{ color: t.measured ? C.lime : C.faint, fontSize: 11, fontWeight: '700' }} numberOfLines={1}>
