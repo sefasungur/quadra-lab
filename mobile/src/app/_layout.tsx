@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Loading } from '../components/ui';
 import { AppProvider, useApp } from '../lib/app-state';
 import { C } from '../lib/theme';
+import { ThemeProvider } from '../lib/themeMode';
 
 function Gate() {
   const { ready, me } = useApp();
@@ -42,10 +43,15 @@ function Gate() {
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <AppProvider>
-        <StatusBar style="light" />
-        <Gate />
-      </AppProvider>
+      <ThemeProvider>
+        {(scheme) => (
+          <AppProvider>
+            <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+            {/* tema değişince tüm ekranlar yeni renklerle yeniden kurulur */}
+            <Gate key={scheme} />
+          </AppProvider>
+        )}
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }

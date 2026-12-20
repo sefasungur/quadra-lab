@@ -8,15 +8,16 @@ import { Icon, IconName } from '../../components/Icon';
 import { Aura, Glass } from '../../components/kit';
 import { Button, ErrorText, Loading } from '../../components/ui';
 import { useApp } from '../../lib/app-state';
-import { C, fmtDate, glow } from '../../lib/theme';
+import { shareReportPdf } from '../../lib/reportPdf';
+import { C, fmtDate, glow, alpha } from '../../lib/theme';
 import type { AthleteProfile, AthleteReport } from '../../lib/types';
 
-const LEVEL: Record<string, { color: string; label: string }> = {
+const levels = (): Record<string, { color: string; label: string }> => ({
   'düşük': { color: C.lime, label: 'Düşük' },
   izlenmeli: { color: C.warn, label: 'İzlenmeli' },
   'yüksek': { color: C.danger, label: 'Yüksek' },
   belirsiz: { color: C.muted, label: 'Veri yetersiz' },
-};
+});
 
 function generatorLabel(r: AthleteReport) {
   if (r.ai) return 'Yapay zeka';
@@ -27,7 +28,8 @@ function generatorLabel(r: AthleteReport) {
 /** Yapay zeka destekli sporcu gelişim raporu. */
 export default function ReportScreen() {
   const { athleteId } = useLocalSearchParams<{ athleteId: string }>();
-  const { api, me } = useApp();
+  const { api, me, logoSource } = useApp();
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [profile, setProfile] = useState<AthleteProfile | null>(null);
   const [list, setList] = useState<AthleteReport[] | null>(null);
   const [sel, setSel] = useState(0);
@@ -56,23 +58,42 @@ export default function ReportScreen() {
   if (!profile || !list) return <Loading />;
   const rep = list[sel];
 
+  async function pdf() {
+    if (!rep || !profile) return;
+    setPdfBusy(true);
+    try {
+      await shareReportPdf(profile, rep, me?.organization.name ?? '', logoSource);
+    } catch (e: any) {
+      setErr(e.message ?? 'PDF oluşturulamadı');
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <Stack.Screen options={{ title: '', headerTransparent: true, headerStyle: { backgroundColor: 'rgba(6,10,19,0.7)' } }} />
+      <Stack.Screen options={{ title: '', headerTransparent: true, headerStyle: { backgroundColor: alpha(C.bg, 0.7) } }} />
       <Aura />
-      <ScrollView contentContainerStyle={{ padding: 18, paddingTop: 96, gap: 14, paddingBottom: 48 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <ClubLogo size={44} />
+      <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 96, gap: 12, paddingBottom: 40 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <ClubLogo size={36} />
           <View style={{ flex: 1 }}>
-            <Text style={{ color: C.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.6 }}>GELİŞİM RAPORU</Text>
-            <Text style={{ color: C.text, fontSize: 24, fontWeight: '900', letterSpacing: -0.4 }} numberOfLines={1}>{profile.athlete.name}</Text>
-            <Text style={{ color: C.muted, fontSize: 13 }}>{[profile.team?.name, me?.organization.name].filter(Boolean).join(' · ')}</Text>
+            <Text style={{ color: C.text, fontSize: 19, fontWeight: '900', letterSpacing: -0.3 }} numberOfLines={1}>{profile.athlete.name}</Text>
+            <Text style={{ color: C.muted, fontSize: 12.5 }} numberOfLines={1}>Gelişim raporu · {[profile.team?.name, me?.organization.name].filter(Boolean).join(' · ')}</Text>
           </View>
+          {rep && !busy && (
+            <Pressable onPress={pdf} disabled={pdfBusy} accessibilityLabel="PDF olarak paylaş"
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 36, borderRadius: 18,
+                backgroundColor: C.lime, opacity: pdfBusy ? 0.5 : pressed ? 0.85 : 1 })}>
+              <Icon name="share" size={16} color={C.limeInk} />
+              <Text style={{ color: C.limeInk, fontWeight: '800', fontSize: 13 }}>{pdfBusy ? 'Hazırlanıyor' : 'PDF'}</Text>
+            </Pressable>
+          )}
         </View>
 
         {busy ? <Generating /> : !rep ? (
           <Glass style={{ alignItems: 'center', gap: 12, paddingVertical: 26 }}>
-            <View style={[{ width: 64, height: 64, borderRadius: 22, backgroundColor: 'rgba(198,255,61,0.12)', alignItems: 'center', justifyContent: 'center' }, glow(C.lime, 20, 0.35)]}>
+            <View style={[{ width: 64, height: 64, borderRadius: 22, backgroundColor: alpha(C.lime, 0.12), alignItems: 'center', justifyContent: 'center' }, glow(C.lime, 20, 0.35)]}>
               <Icon name="sparkle" size={32} color={C.lime} />
             </View>
             <Text style={{ color: C.text, fontWeight: '900', fontSize: 18, textAlign: 'center' }}>İlk raporu oluştur</Text>
@@ -110,108 +131,89 @@ export default function ReportScreen() {
 
 function ReportBodyView({ rep }: { rep: AthleteReport }) {
   const b = rep.report;
-  const lvl = LEVEL[b.injury_risk.level] ?? LEVEL.belirsiz;
+  const L = levels();
+  const lvl = L[b.injury_risk.level] ?? L.belirsiz;
   return (
-    <>
-      <LinearGradient colors={['#3B1350', '#1A0F2E', '#0D1422']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-        style={{ borderRadius: 22, padding: 18, gap: 12, borderWidth: 1, borderColor: 'rgba(192,122,205,0.35)' }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, height: 26, borderRadius: 13, backgroundColor: 'rgba(198,255,61,0.14)' }}>
-            <Icon name="sparkle" size={13} color={C.lime} />
-            <Text style={{ color: C.lime, fontWeight: '800', fontSize: 12 }}>{generatorLabel(rep)}</Text>
-          </View>
-          <Text style={{ color: C.purpleSoft, fontSize: 12 }}>{fmtDate(rep.created_at)}</Text>
+    <Glass style={{ padding: 0, gap: 0 }}>
+      <View style={{ padding: 14, gap: 8, backgroundColor: alpha(C.purple, C.scheme === 'dark' ? 0.16 : 0.06) }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Icon name="sparkle" size={13} color={C.lime} />
+          <Text style={{ color: C.lime, fontWeight: '800', fontSize: 11.5 }}>{generatorLabel(rep).toLocaleUpperCase('tr')}</Text>
+          <Text style={{ color: C.muted, fontSize: 11.5 }}>· {fmtDate(rep.created_at)}</Text>
         </View>
-        <Text style={{ color: C.text, fontSize: 20, fontWeight: '900', lineHeight: 26, letterSpacing: -0.3 }}>{b.headline}</Text>
-        <Text style={{ color: '#D7CCE0', fontSize: 15, lineHeight: 22 }}>{b.summary}</Text>
-      </LinearGradient>
+        <Text style={{ color: C.text, fontSize: 17, fontWeight: '900', lineHeight: 22 }}>{b.headline}</Text>
+        <Text style={{ color: C.muted2, fontSize: 14, lineHeight: 20 }}>{b.summary}</Text>
+      </View>
 
-      {b.strengths.length > 0 && <ListCard icon="trend" color={C.lime} title="Güçlü yönler" items={b.strengths} />}
-      {b.focus_areas.length > 0 && <ListCard icon="target" color={C.warn} title="Gelişim alanları" items={b.focus_areas} />}
+      {b.strengths.length > 0 && <Section icon="trend" color={C.lime} title="Güçlü yönler"><Bullets items={b.strengths} color={C.lime} /></Section>}
+      {b.focus_areas.length > 0 && <Section icon="target" color={C.warn} title="Gelişim alanları"><Bullets items={b.focus_areas} color={C.warn} /></Section>}
 
       {b.recommendations.length > 0 && (
-        <Glass style={{ gap: 12 }}>
-          <Header icon="bolt" color={C.cyan} title="Çalışma önerileri" />
+        <Section icon="bolt" color={C.cyan} title="Çalışma önerileri">
           {b.recommendations.map((r, i) => (
-            <View key={i} style={{ flexDirection: 'row', gap: 12, paddingTop: i ? 12 : 0, borderTopWidth: i ? 1 : 0, borderColor: C.lineSoft }}>
-              <View style={{ width: 28, height: 28, borderRadius: 9, backgroundColor: 'rgba(92,225,230,0.12)', alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ color: C.cyan, fontWeight: '900' }}>{i + 1}</Text>
-              </View>
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text style={{ color: C.text, fontWeight: '800', fontSize: 15 }}>{r.title}</Text>
-                <Text style={{ color: C.muted, lineHeight: 20 }}>{r.detail}</Text>
-                <View style={{ alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: C.surface2 }}>
-                  <Text style={{ color: C.text, fontSize: 12, fontWeight: '700' }}>{r.frequency}</Text>
-                </View>
+            <View key={i} style={{ flexDirection: 'row', gap: 10 }}>
+              <Text style={{ color: C.cyan, fontWeight: '900', width: 14 }}>{i + 1}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: C.text, fontWeight: '800', fontSize: 14 }}>{r.title} <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12 }}>· {r.frequency}</Text></Text>
+                <Text style={{ color: C.muted, fontSize: 13.5, lineHeight: 19 }}>{r.detail}</Text>
               </View>
             </View>
           ))}
-        </Glass>
+        </Section>
       )}
 
-      <Glass style={{ gap: 12, borderColor: `${lvl.color}55` }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Icon name="shield" size={19} color={lvl.color} />
-          <Text style={{ color: C.text, fontWeight: '800', fontSize: 16, flex: 1 }}>Sakatlık riski · dikkat noktaları</Text>
-          <View style={{ paddingHorizontal: 9, height: 26, borderRadius: 13, justifyContent: 'center', backgroundColor: `${lvl.color}22` }}>
-            <Text style={{ color: lvl.color, fontWeight: '800', fontSize: 12 }}>{lvl.label}</Text>
-          </View>
-        </View>
-        {b.injury_risk.notes.map((n, i) => (
-          <View key={i} style={{ flexDirection: 'row', gap: 8 }}>
-            <Text style={{ color: lvl.color }}>•</Text>
-            <Text style={{ color: C.text, flex: 1, lineHeight: 20 }}>{n}</Text>
-          </View>
-        ))}
+      <Section icon="shield" color={lvl.color} title="Sakatlık riski" right={
+        <View style={{ paddingHorizontal: 8, height: 22, borderRadius: 11, justifyContent: 'center', backgroundColor: alpha(lvl.color, 0.15) }}>
+          <Text style={{ color: lvl.color, fontWeight: '800', fontSize: 11.5 }}>{lvl.label}</Text>
+        </View>}>
+        <Bullets items={b.injury_risk.notes} color={lvl.color} />
         {b.injury_risk.data_gaps.length > 0 && (
-          <View style={{ gap: 8 }}>
-            <Text style={{ color: C.muted, fontSize: 12.5 }}>Daha net değerlendirme için eksik testler:</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {b.injury_risk.data_gaps.map((g) => (
-                <View key={g} style={{ paddingHorizontal: 10, height: 28, borderRadius: 14, justifyContent: 'center', borderWidth: 1, borderColor: C.lineSoft, backgroundColor: C.glass }}>
-                  <Text style={{ color: C.text, fontSize: 12.5 }}>{g}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
+          <Text style={{ color: C.muted, fontSize: 12.5, lineHeight: 18 }}>
+            Eksik testler: <Text style={{ color: C.text, fontWeight: '700' }}>{b.injury_risk.data_gaps.join(', ')}</Text>
+          </Text>
         )}
-        <Text style={{ color: C.faint, fontSize: 11.5, lineHeight: 16 }}>
-          Bu bölüm tıbbi değerlendirme değildir. Ağrı veya şikâyet varsa sağlık profesyoneline danışın.
-        </Text>
-      </Glass>
+        <Text style={{ color: C.faint, fontSize: 11.5, lineHeight: 16 }}>Tıbbi değerlendirme değildir. Ağrı veya şikâyette sağlık profesyoneline danışın.</Text>
+      </Section>
 
-      {b.next_tests.length > 0 && <ListCard icon="tests" color={C.purpleSoft} title="Sonraki ölçüm için" items={b.next_tests} />}
+      {b.next_tests.length > 0 && (
+        <Section icon="tests" color={C.purpleSoft} title="Sonraki ölçüm">
+          <Text style={{ color: C.text, fontSize: 13.5 }}>{b.next_tests.join(' · ')}</Text>
+        </Section>
+      )}
 
       {rep.sources.length > 0 && (
-        <Text style={{ color: C.faint, fontSize: 11.5, lineHeight: 16, paddingHorizontal: 4 }}>
-          Kaynak: {rep.sources.map((s) => `${s.test} (protokol v${s.protocol_version}, ${s.result_ids.length} sonuç)`).join(', ')}.
+        <Text style={{ color: C.faint, fontSize: 11, lineHeight: 15, padding: 14, paddingTop: 10, borderTopWidth: 1, borderColor: C.lineSoft }}>
+          Kaynak: {rep.sources.map((s) => `${s.test} (v${s.protocol_version}, ${s.result_ids.length} sonuç)`).join(', ')}.
           {rep.ai ? ' Değerleri uygulama hesapladı, metni yapay zeka yazdı.' : rep.generator === 'demo' ? ' Demo verisi; gerçek sunucuda metni yapay zeka yazar.' : ''}
         </Text>
       )}
-    </>
+    </Glass>
   );
 }
 
-function Header({ icon, color, title }: { icon: IconName; color: string; title: string }) {
+function Section({ icon, color, title, right, children }: { icon: IconName; color: string; title: string; right?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      <Icon name={icon} size={19} color={color} />
-      <Text style={{ color: C.text, fontWeight: '800', fontSize: 16 }}>{title}</Text>
+    <View style={{ padding: 14, gap: 8, borderTopWidth: 1, borderColor: C.lineSoft }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+        <Icon name={icon} size={16} color={color} />
+        <Text style={{ color: C.text, fontWeight: '800', fontSize: 14, flex: 1 }}>{title}</Text>
+        {right}
+      </View>
+      {children}
     </View>
   );
 }
 
-function ListCard({ icon, color, title, items }: { icon: IconName; color: string; title: string; items: string[] }) {
+function Bullets({ items, color }: { items: string[]; color: string }) {
   return (
-    <Glass style={{ gap: 10 }}>
-      <Header icon={icon} color={color} title={title} />
+    <View style={{ gap: 5 }}>
       {items.map((t, i) => (
-        <View key={i} style={{ flexDirection: 'row', gap: 10 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color, marginTop: 8 }} />
-          <Text style={{ color: C.text, flex: 1, lineHeight: 21 }}>{t}</Text>
+        <View key={i} style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: color, marginTop: 7 }} />
+          <Text style={{ color: C.text, flex: 1, fontSize: 13.5, lineHeight: 19 }}>{t}</Text>
         </View>
       ))}
-    </Glass>
+    </View>
   );
 }
 
@@ -231,7 +233,7 @@ function Generating() {
     <Glass style={{ alignItems: 'center', gap: 16, paddingVertical: 30 }}>
       <View style={{ width: 76, height: 76, alignItems: 'center', justifyContent: 'center' }}>
         <Animated.View style={{ position: 'absolute', width: 76, height: 76, transform: [{ rotate }] }}>
-          <LinearGradient colors={[C.lime, C.cyan, 'rgba(122,43,135,0)']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1, borderRadius: 38 }} />
+          <LinearGradient colors={[C.lime, C.cyan, alpha(C.purple, 0)]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1, borderRadius: 38 }} />
         </Animated.View>
         <View style={{ width: 66, height: 66, borderRadius: 33, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="sparkle" size={30} color={C.lime} />

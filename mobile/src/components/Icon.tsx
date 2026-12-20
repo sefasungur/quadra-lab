@@ -1,7 +1,7 @@
 import React from 'react';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-export type IconName = 'tests' | 'groups' | 'athletes' | 'sessions' | 'search' | 'bell' | 'plus' | 'chevron' | 'bolt' | 'lock' | 'play' | 'filter' | 'sort' | 'trend' | 'edit' | 'camera' | 'sparkle' | 'shield' | 'target' | 'check' | 'alert' | 'doc';
+export type IconName = 'tests' | 'groups' | 'athletes' | 'sessions' | 'search' | 'bell' | 'plus' | 'chevron' | 'bolt' | 'lock' | 'play' | 'filter' | 'sort' | 'trend' | 'edit' | 'camera' | 'sparkle' | 'shield' | 'target' | 'check' | 'alert' | 'doc' | 'share' | 'upload' | 'download' | 'crown';
 
 /** Çizgi ikonları (24×24). */
 export function Icon({ name, size = 22, color = '#fff', strokeWidth = 1.8 }: { name: IconName; size?: number; color?: string; strokeWidth?: number }) {
@@ -45,6 +45,10 @@ export function Icon({ name, size = 22, color = '#fff', strokeWidth = 1.8 }: { n
       {name === 'target' && (<><Circle cx={12} cy={12} r={8} {...p} /><Circle cx={12} cy={12} r={4} {...p} /><Circle cx={12} cy={12} r={0.8} {...p} /></>)}
       {name === 'check' && <Path d="M5 12.5l4.5 4.5L19 7.5" {...p} />}
       {name === 'alert' && (<><Path d="M12 4l9 16H3z" {...p} /><Path d="M12 10v4.5M12 17.5v.1" {...p} /></>)}
+      {name === 'share' && (<><Path d="M12 3v12M7.5 7.5L12 3l4.5 4.5" {...p} /><Path d="M5 12v7.5h14V12" {...p} /></>)}
+      {name === 'upload' && (<><Path d="M12 16V4M7.5 8.5L12 4l4.5 4.5" {...p} /><Path d="M4 16v4h16v-4" {...p} /></>)}
+      {name === 'download' && (<><Path d="M12 4v12M7.5 11.5L12 16l4.5-4.5" {...p} /><Path d="M4 16v4h16v-4" {...p} /></>)}
+      {name === 'crown' && <Path d="M4 18h16l1-10-5 4-4-6-4 6-5-4z" {...p} />}
       {name === 'doc' && (<><Path d="M6 3h8l4 4v14H6z" {...p} /><Path d="M14 3v4h4M9 12h6M9 16h6" {...p} /></>)}
     </Svg>
   );

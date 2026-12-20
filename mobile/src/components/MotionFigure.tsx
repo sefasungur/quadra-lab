@@ -257,9 +257,9 @@ export function MotionFigure({
   const m = MOTIONS[motion] ?? MOTIONS.cmj;
   const p = poseAt(tl, atMs != null || playing ? ms : tl.poses[Math.min(1, tl.poses.length - 1)].at);
   const s = skeleton(p);
-  const main = dim ? '#5B6782' : '#EAF0FA';
-  const back = dim ? '#3A4560' : '#7D8AA6';
-  const acc = dim ? '#56606F' : accent;
+  const main = dim ? C.figDimMain : C.figMain;
+  const back = dim ? C.figDimBack : C.figBack;
+  const acc = dim ? C.figDimAcc : accent;
   const w = 7.5;
   const seg = (a: number[], b: number[], c: string, width = w) => (
     <Line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={c} strokeWidth={width} strokeLinecap="round" />

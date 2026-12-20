@@ -5,7 +5,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, IconName } from '../../components/Icon';
-import { C, glow } from '../../lib/theme';
+import { C, glow, alpha } from '../../lib/theme';
 
 const TABS: Record<string, { label: string; icon: IconName }> = {
   index: { label: 'Testler', icon: 'tests' },
@@ -22,9 +22,9 @@ function TabBar({ state, navigateToTab }: { state: { index: number; routes: { ke
     const on = state.routes[state.index]?.key === r.key;
     const t = TABS[r.name];
     return (
-      <Pressable key={r.key} onPress={() => navigateToTab(r.key)} style={{ flex: 1, alignItems: 'center', gap: 4, paddingVertical: 6 }}
+      <Pressable key={r.key} onPress={() => navigateToTab(r.key)} style={{ flex: 1, alignItems: 'center', gap: 3, paddingVertical: 4 }}
         accessibilityRole="tab" accessibilityState={{ selected: on }}>
-        <Icon name={t.icon} size={22} color={on ? C.lime : C.muted} strokeWidth={on ? 2.1 : 1.7} />
+        <Icon name={t.icon} size={20} color={on ? C.lime : C.muted} strokeWidth={on ? 2.1 : 1.7} />
         <Text style={{ color: on ? C.text : C.muted, fontSize: 11, fontWeight: on ? '800' : '600' }}>{t.label}</Text>
         <View style={{ height: 3, width: 16, borderRadius: 2, backgroundColor: on ? C.lime : 'transparent' }} />
       </Pressable>
@@ -32,12 +32,12 @@ function TabBar({ state, navigateToTab }: { state: { index: number; routes: { ke
   };
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: Math.max(insets.bottom, 10), paddingHorizontal: 12 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(13,20,34,0.96)', borderRadius: 26, borderWidth: 1, borderColor: C.lineSoft, paddingHorizontal: 6, height: 70, ...glow('#000', 24, 0.6) }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: alpha(C.surface, 0.96), borderRadius: 22, borderWidth: 1, borderColor: C.lineSoft, paddingHorizontal: 4, height: 62, ...glow('#000', 24, C.scheme === 'dark' ? 0.6 : 0.12) }}>
         {routes.slice(0, 2).map(item)}
         <View style={{ width: 72, alignItems: 'center' }}>
           <Pressable onPress={() => router.push('/test/cmj')} accessibilityLabel="Hızlı CMJ testi"
-            style={({ pressed }) => [{ marginTop: -34, borderRadius: 32, ...glow(C.lime, 18, 0.55) }, pressed && { transform: [{ scale: 0.95 }] }]}>
-            <LinearGradient colors={[C.lime, '#9BE81F']} style={{ width: 62, height: 62, borderRadius: 31, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: C.bg }}>
+            style={({ pressed }) => [{ marginTop: -30, borderRadius: 28, ...glow(C.lime, 14, C.scheme === 'dark' ? 0.5 : 0.25) }, pressed && { transform: [{ scale: 0.95 }] }]}>
+            <LinearGradient colors={[C.lime, C.lime]} style={{ width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: C.bg }}>
               <Icon name="bolt" size={26} color={C.limeInk} strokeWidth={2.2} />
             </LinearGradient>
           </Pressable>

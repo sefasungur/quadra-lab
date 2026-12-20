@@ -10,7 +10,7 @@ import { MotionFigure } from '../../components/MotionFigure';
 import { Button } from '../../components/ui';
 import { useApp } from '../../lib/app-state';
 import { CATALOG } from '../../lib/catalog';
-import { C, glow } from '../../lib/theme';
+import { C, glow, alpha } from '../../lib/theme';
 import type { Team } from '../../lib/types';
 
 const CMJ_STEPS = [
@@ -42,7 +42,7 @@ export default function TestDetail() {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScrollView contentContainerStyle={{ paddingBottom: 140 }}>
-        <LinearGradient colors={t.active ? ['rgba(122,43,135,0.55)', 'rgba(6,10,19,1)'] : ['rgba(60,70,95,0.45)', 'rgba(6,10,19,1)']}
+        <LinearGradient colors={t.active ? [alpha(C.purple, 0.55), alpha(C.bg, 1)] : [alpha(C.muted, 0.25), alpha(C.bg, 1)]}
           style={{ paddingTop: insets.top + 8, paddingHorizontal: 18, paddingBottom: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Pressable onPress={() => router.back()} style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: C.lineSoft }}>
@@ -58,7 +58,7 @@ export default function TestDetail() {
           </View>
           <Text style={{ color: t.active ? C.lime : C.purpleSoft, fontWeight: '800', fontSize: 12.5 }}>{t.category.toLocaleUpperCase('tr')}{t.active ? ' · AKTİF' : ' · YAKINDA'}</Text>
           <Text style={{ color: C.text, fontSize: 30, fontWeight: '900', letterSpacing: -0.6, marginTop: 2 }}>{t.name}</Text>
-          <Text style={{ color: '#B9C2D3', fontSize: 15, lineHeight: 21, marginTop: 6 }}>{t.desc}</Text>
+          <Text style={{ color: C.muted2, fontSize: 15, lineHeight: 21, marginTop: 6 }}>{t.desc}</Text>
         </LinearGradient>
 
         <View style={{ paddingHorizontal: 18, gap: 14 }}>

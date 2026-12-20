@@ -106,9 +106,9 @@ function CurrentCard({ p, pending, maxAttempts, onRecord, onSkip, onLater, onAtt
       </Row>
 
       {last && last.status === 'retake_required' && (
-        <View style={{ backgroundColor: '#3A1C25', borderRadius: 10, padding: 12 }}>
+        <View style={{ backgroundColor: C.dangerBg, borderRadius: 10, padding: 12 }}>
           <Text style={{ color: C.danger, fontWeight: '800' }}>Yeniden çekim gerekli</Text>
-          <P style={{ color: '#FFC9C9' }}>{reasonText[last.reason_code ?? ''] ?? last.reason_code}</P>
+          <P style={{ color: C.dangerText }}>{reasonText[last.reason_code ?? ''] ?? last.reason_code}</P>
         </View>
       )}
       {last && last.status === 'valid' && (

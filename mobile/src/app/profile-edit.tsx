@@ -8,7 +8,7 @@ import { Glass } from '../components/kit';
 import { Icon } from '../components/Icon';
 import { Button, ErrorText } from '../components/ui';
 import { useApp } from '../lib/app-state';
-import { C } from '../lib/theme';
+import { C, alpha } from '../lib/theme';
 
 function Field({ label, value, onChange, placeholder, keyboardType }: {
   label: string; value: string; onChange: (v: string) => void; placeholder?: string; keyboardType?: 'phone-pad' | 'default';
@@ -20,7 +20,7 @@ function Field({ label, value, onChange, placeholder, keyboardType }: {
       <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={C.faint}
         keyboardType={keyboardType} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
         style={{ color: C.text, fontSize: 16, height: 50, paddingHorizontal: 14, borderRadius: 14, backgroundColor: C.surface2,
-          borderWidth: 1, borderColor: focus ? 'rgba(198,255,61,0.6)' : C.lineSoft }} />
+          borderWidth: 1, borderColor: focus ? alpha(C.lime, 0.6) : C.lineSoft }} />
     </View>
   );
 }

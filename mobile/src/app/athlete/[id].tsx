@@ -11,7 +11,7 @@ import { ProgressChart } from '../../components/ProgressChart';
 import { Loading } from '../../components/ui';
 import { useApp } from '../../lib/app-state';
 import { CATALOG } from '../../lib/catalog';
-import { C, fmtDate, glow } from '../../lib/theme';
+import { C, fmtDate, glow, alpha } from '../../lib/theme';
 import type { AthleteProfile, AthleteReport } from '../../lib/types';
 
 const fmt = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',');
@@ -38,26 +38,26 @@ export default function AthleteScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <Stack.Screen options={{ title: '', headerTransparent: true, headerStyle: { backgroundColor: 'rgba(6,10,19,0.7)' } }} />
+      <Stack.Screen options={{ title: '', headerTransparent: true, headerStyle: { backgroundColor: alpha(C.bg, 0.7) } }} />
       <Aura />
-      <ScrollView contentContainerStyle={{ padding: 18, paddingTop: 96, gap: 14, paddingBottom: 48 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 92, gap: 12, paddingBottom: 40 }}>
         {/* Kimlik */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <View style={[{ borderRadius: 24 }, glow(C.lime, 18, 0.3)]}>
-            <LinearGradient colors={[C.lime, C.cyan]} style={{ width: 72, height: 72, borderRadius: 24, padding: 2 }}>
-              <View style={{ flex: 1, borderRadius: 22, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ color: C.text, fontSize: 24, fontWeight: '900' }}>{ini}</Text>
+          <View style={[{ borderRadius: 18 }, glow(C.lime, 14, C.scheme === 'dark' ? 0.3 : 0.15)]}>
+            <LinearGradient colors={[C.lime, C.cyan]} style={{ width: 56, height: 56, borderRadius: 18, padding: 2 }}>
+              <View style={{ flex: 1, borderRadius: 16, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: C.text, fontSize: 19, fontWeight: '900' }}>{ini}</Text>
               </View>
             </LinearGradient>
             {p.athlete.jersey_number != null && (
-              <View style={{ position: 'absolute', right: -6, bottom: -6, minWidth: 28, height: 28, borderRadius: 14, paddingHorizontal: 6, backgroundColor: C.lime, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: C.bg }}>
+              <View style={{ position: 'absolute', right: -6, bottom: -6, minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 5, backgroundColor: C.lime, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: C.bg }}>
                 <Text style={{ color: C.limeInk, fontWeight: '900', fontSize: 12 }}>{p.athlete.jersey_number}</Text>
               </View>
             )}
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: C.text, fontSize: 26, fontWeight: '900', letterSpacing: -0.5 }} numberOfLines={1}>{p.athlete.name}</Text>
-            <Text style={{ color: C.muted, marginTop: 2 }}>
+            <Text style={{ color: C.text, fontSize: 21, fontWeight: '900', letterSpacing: -0.4 }} numberOfLines={1}>{p.athlete.name}</Text>
+            <Text style={{ color: C.muted, marginTop: 1, fontSize: 13 }}>
               {[p.team?.name, p.athlete.age != null ? `${p.athlete.age} yaş` : null, p.athlete.birth_year ? `${p.athlete.birth_year} doğumlu` : null].filter(Boolean).join(' · ')}
             </Text>
           </View>
@@ -73,28 +73,19 @@ export default function AthleteScreen() {
         </View>
 
         {/* Yapay zeka raporu */}
-        <Pressable onPress={() => router.push(`/report/${p.athlete.id}`)} style={({ pressed }) => [{ borderRadius: 22, overflow: 'hidden' }, pressed && { opacity: 0.9 }]}>
-          <LinearGradient colors={['#3B1350', '#1A0F2E', '#0D1422']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-            style={{ padding: 18, gap: 10, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(192,122,205,0.35)' }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ width: 34, height: 34, borderRadius: 12, backgroundColor: 'rgba(198,255,61,0.14)', alignItems: 'center', justifyContent: 'center' }}>
-                <Icon name="sparkle" size={19} color={C.lime} />
-              </View>
-              <Text style={{ color: C.text, fontWeight: '900', fontSize: 17, flex: 1 }}>Yapay zeka gelişim raporu</Text>
-              <Icon name="chevron" size={18} color={C.purpleSoft} />
-            </View>
-            {reports[0] ? (
-              <>
-                <Text style={{ color: C.text, fontSize: 15, lineHeight: 21 }} numberOfLines={2}>{reports[0].report.headline}</Text>
-                <Text style={{ color: C.purpleSoft, fontSize: 12.5 }}>Son rapor · {fmtDate(reports[0].created_at)} · {reports.length} rapor</Text>
-              </>
-            ) : (
-              <Text style={{ color: '#C9B8D6', fontSize: 14, lineHeight: 20 }}>
-                Tüm test sonuçlarından gelişim özeti, çalışma önerileri ve sakatlık riskine dair dikkat noktaları üret.
-              </Text>
-            )}
-          </LinearGradient>
-        </Pressable>
+        <Glass onPress={() => router.push(`/report/${p.athlete.id}`)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12,
+          backgroundColor: alpha(C.purple, C.scheme === 'dark' ? 0.16 : 0.06), borderColor: alpha(C.purpleSoft, 0.35) }}>
+          <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: alpha(C.lime, 0.14), alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="sparkle" size={20} color={C.lime} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: C.text, fontWeight: '800', fontSize: 15 }}>Yapay zeka gelişim raporu</Text>
+            <Text style={{ color: C.muted, fontSize: 12.5 }} numberOfLines={1}>
+              {reports[0] ? `${fmtDate(reports[0].created_at)} · ${reports[0].report.headline}` : 'Öneriler, sakatlık riski, PDF olarak paylaş'}
+            </Text>
+          </View>
+          <Icon name="chevron" size={18} color={C.muted} />
+        </Glass>
 
         {/* CMJ ayrıntısı */}
         {cmj?.results && (
@@ -138,18 +129,18 @@ export default function AthleteScreen() {
 
         {/* Tüm testler */}
         <SectionTitle>Test profili · {p.measured_count}/{p.tests.length}</SectionTitle>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {p.tests.map((t) => {
             const cat = CATALOG.find((c) => c.code === t.code);
             return (
-              <View key={t.code} style={{ width: '31.5%', borderRadius: 16, padding: 10, gap: 4, backgroundColor: t.measured ? C.surface : 'rgba(13,20,34,0.55)',
-                borderWidth: 1, borderColor: t.measured ? 'rgba(198,255,61,0.35)' : C.lineSoft }}>
+              <View key={t.code} style={{ width: '23.3%', borderRadius: 14, padding: 7, gap: 2, backgroundColor: t.measured ? C.surface : alpha(C.surface, 0.55),
+                borderWidth: 1, borderColor: t.measured ? alpha(C.lime, 0.35) : C.lineSoft }}>
                 <View style={{ alignItems: 'center', opacity: t.measured ? 1 : 0.35 }}>
-                  <MotionFigure motion={cat?.motion ?? 'cmj'} size={54} playing={false} dim={!t.measured} showGround={false} />
+                  <MotionFigure motion={cat?.motion ?? 'cmj'} size={40} playing={false} dim={!t.measured} showGround={false} />
                 </View>
-                <Text style={{ color: t.measured ? C.text : C.faint, fontWeight: '800', fontSize: 12 }} numberOfLines={1}>{cat?.short ?? t.name}</Text>
-                <Text style={{ color: t.measured ? C.lime : C.faint, fontSize: 12, fontWeight: '700' }} numberOfLines={1}>
-                  {t.measured && t.latest ? `${fmt(t.latest.value)} ${t.metric?.unit ?? ''}` : 'Ölçülmedi'}
+                <Text style={{ color: t.measured ? C.text : C.faint, fontWeight: '800', fontSize: 11 }} numberOfLines={1}>{cat?.short ?? t.name}</Text>
+                <Text style={{ color: t.measured ? C.lime : C.faint, fontSize: 11, fontWeight: '700' }} numberOfLines={1}>
+                  {t.measured && t.latest ? `${fmt(t.latest.value)} ${t.metric?.unit ?? ''}` : '—'}
                 </Text>
               </View>
             );
@@ -160,15 +151,17 @@ export default function AthleteScreen() {
         {cmj?.results && (
           <>
             <SectionTitle>Ölçümler</SectionTitle>
-            {cmj.results.slice().reverse().map((r) => (
-              <Glass key={r.result_id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12 }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: C.text, fontWeight: '700' }}>{fmtDate(r.measured_at)}</Text>
-                  <Text style={{ color: C.muted, fontSize: 12.5 }}>CMJ v{r.protocol_version} · {r.valid_attempts} geçerli deneme{r.revision > 1 ? ` · düzeltildi (r${r.revision})` : ''}</Text>
+            <Glass style={{ paddingVertical: 2 }}>
+              {cmj.results.slice().reverse().map((r, i) => (
+                <View key={r.result_id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderColor: C.lineSoft }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: C.text, fontWeight: '700', fontSize: 14 }}>{fmtDate(r.measured_at)}</Text>
+                    <Text style={{ color: C.muted, fontSize: 12 }}>CMJ v{r.protocol_version} · {r.valid_attempts} geçerli deneme{r.revision > 1 ? ` · düzeltildi (r${r.revision})` : ''}</Text>
+                  </View>
+                  <Text style={{ color: C.text, fontSize: 17, fontWeight: '900' }}>{fmt(r.value)}<Text style={{ color: C.muted, fontSize: 12 }}> cm</Text></Text>
                 </View>
-                <Text style={{ color: C.text, fontSize: 19, fontWeight: '900' }}>{fmt(r.value)}<Text style={{ color: C.muted, fontSize: 13 }}> cm</Text></Text>
-              </Glass>
-            ))}
+              ))}
+            </Glass>
           </>
         )}
       </ScrollView>
@@ -178,9 +171,9 @@ export default function AthleteScreen() {
 
 function Stat({ label, value, unit, accent, children }: { label: string; value: string; unit?: string; accent?: boolean; children?: React.ReactNode }) {
   return (
-    <Glass active={accent} style={{ flex: 1, padding: 12, gap: 4 }}>
+    <Glass active={accent} style={{ flex: 1, padding: 10, gap: 2 }}>
       <Text style={{ color: C.muted, fontSize: 11.5, fontWeight: '700' }} numberOfLines={1}>{label}</Text>
-      <Text style={{ color: accent ? C.lime : C.text, fontSize: 24, fontWeight: '900', letterSpacing: -0.5 }}>
+      <Text style={{ color: accent ? C.lime : C.text, fontSize: 20, fontWeight: '900', letterSpacing: -0.5 }}>
         {value}{unit && value !== '–' ? <Text style={{ fontSize: 13, color: C.muted }}> {unit}</Text> : null}
       </Text>
       {children}

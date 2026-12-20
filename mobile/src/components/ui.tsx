@@ -45,7 +45,7 @@ export function Button({
   title: string; onPress?: () => void; kind?: 'primary' | 'secondary' | 'ghost' | 'danger';
   disabled?: boolean; loading?: boolean; style?: StyleProp<ViewStyle>; icon?: React.ReactNode;
 }) {
-  const bg = kind === 'primary' ? C.lime : kind === 'secondary' ? C.surface2 : kind === 'danger' ? '#3A1C25' : 'transparent';
+  const bg = kind === 'primary' ? C.lime : kind === 'secondary' ? C.surface2 : kind === 'danger' ? C.dangerBg : 'transparent';
   const fg = kind === 'primary' ? C.limeInk : kind === 'danger' ? C.danger : C.text;
   return (
     <Pressable
@@ -102,7 +102,11 @@ export function ErrorText({ error }: { error: string | null }) {
   return <Text style={{ color: C.danger, marginVertical: 8 }}>{error}</Text>;
 }
 
-export const s = StyleSheet.create({
+/** Ortak stiller; tema değişince yeniden oluşturulur (canlı dışa aktarım). */
+export let s = makeStyles();
+export function rebuildStyles() { s = makeStyles(); }
+
+function makeStyles() { return StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   pad: { padding: 18, gap: 14 },
   h1: { color: C.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.3 },
@@ -118,4 +122,4 @@ export const s = StyleSheet.create({
     paddingHorizontal: 14, height: 50, fontSize: 16,
   },
   label: { color: C.muted, fontSize: 13, marginBottom: 6, fontWeight: '600' },
-});
+}); }
