@@ -23,12 +23,15 @@
       },
       "ios": {},
       "env": {
-        "EXPO_PUBLIC_API_URL": ""
+        "EXPO_PUBLIC_API_URL": "https://lab.quadrafutbol.com"
       }
     },
     "production": {
       "autoIncrement": true,
-      "channel": "production"
+      "channel": "production",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://lab.quadrafutbol.com"
+      }
     }
   },
   "submit": {

@@ -10,4 +10,5 @@ COPY tools tools
 ENV QL_DATA_DIR=/data
 VOLUME /data
 EXPOSE 8000
-CMD ["sh", "-c", "python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# Demo verisi yalnız QL_SEED_DEMO=1 iken eklenir; gerçek kulüp için app.admin_cli kullanın.
+CMD ["sh", "-c", "if [ \"$QL_SEED_DEMO\" = 1 ]; then python -m app.seed; fi && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=*"]

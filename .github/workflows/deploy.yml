@@ -1,0 +1,47 @@
+# main'e her gönderimde sunucu testleri çalışır; geçerse sunucu son kodu çekip yeniden kurulur.
+# Gerekli repo sırları (Settings → Secrets and variables → Actions):
+#   SERVER_HOST         sunucu IP'si veya lab.quadrafutbol.com
+#   SERVER_SSH_KEY      "deploy" kullanıcısının özel anahtarı (ed25519)
+#   SERVER_KNOWN_HOSTS  `ssh-keyscan -t ed25519 <SERVER_HOST>` çıktısı
+name: deploy
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", "deploy/**", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+
+concurrency: deploy
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgles2
+      - run: pip install -r backend/requirements.txt
+      - run: cd backend && python -m pytest -q tests
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ secrets.SERVER_HOST }}
+    steps:
+      - name: Sunucu ayarlı değilse atla
+        if: env.HOST == ''
+        run: echo "SERVER_HOST tanımlı değil, kurulum atlandı."
+      - name: Sunucuya kur
+        if: env.HOST != ''
+        env:
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          ssh -o StrictHostKeyChecking=yes deploy@"$HOST" 'bash /opt/quadra-lab/deploy/deploy.sh'
