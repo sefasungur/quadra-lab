@@ -1,5 +1,5 @@
 import type {
-  AthleteProfile, AthleteReport, AthleteRow, Athlete, Attempt, FoStatus, ImportResult, Me, PickedFile, PlanInfo, Result,
+  AppNotification, AthleteProfile, AthleteReport, AthleteRow, Athlete, Attempt, FoStatus, ImportResult, Me, PickedFile, PlanInfo, Result,
   SessionListItem, Team, TeamSummary, TestSession,
 } from './types';
 import type { CatalogTest } from './catalog';
@@ -30,6 +30,10 @@ export interface Api {
   updateOrg(p: { name?: string; city?: string }): Promise<Me>;
   uploadLogo(uri: string, mime?: string): Promise<Me>;
   deleteLogo(): Promise<Me>;
+  uploadAvatar(uri: string, mime?: string): Promise<Me>;
+  deleteAvatar(): Promise<Me>;
+  changePassword(current: string, next: string): Promise<{ ok: boolean; other_sessions_closed: number }>;
+  notifications(): Promise<{ items: AppNotification[] }>;
   athleteProfile(athleteId: string): Promise<AthleteProfile>;
   reports(athleteId: string): Promise<AthleteReport[]>;
   createReport(athleteId: string): Promise<AthleteReport>;
@@ -122,6 +126,19 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null): A
       return req('PUT', '/v1/organization/logo', fd, true);
     },
     deleteLogo: () => req('DELETE', '/v1/organization/logo'),
+    uploadAvatar: async (uri, mime = 'image/jpeg') => {
+      const fd = new FormData();
+      if (uri.startsWith('data:') || uri.startsWith('blob:')) {
+        const blob = await (await fetch(uri)).blob();
+        fd.append('file', blob as any, 'avatar');
+      } else {
+        fd.append('file', { uri, name: 'avatar', type: mime } as any);
+      }
+      return req('PUT', '/v1/me/avatar', fd, true);
+    },
+    deleteAvatar: () => req('DELETE', '/v1/me/avatar'),
+    changePassword: (current, next) => req('POST', '/v1/me/password', { current_password: current, new_password: next }),
+    notifications: () => req('GET', '/v1/notifications'),
     athleteProfile: (id) => req('GET', `/v1/athletes/${id}/profile`),
     reports: (id) => req('GET', `/v1/athletes/${id}/reports`),
     createReport: (id) => req('POST', `/v1/athletes/${id}/reports`),
@@ -146,7 +163,7 @@ export function createHttpApi(baseUrl: string, getToken: () => string | null): A
 }
 
 export const DEMO = process.env.EXPO_PUBLIC_DEMO === '1';
-export const DEFAULT_API_URL = process.env.EXPO_PUBLIC_API_URL || '';
+export const DEFAULT_API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://lab.quadrafutbol.com';
 
 let mockSingleton: Api | null = null;
 export function getMockApi(): Api {

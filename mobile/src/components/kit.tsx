@@ -9,12 +9,14 @@ import { useApp } from '../lib/app-state';
 import { C, glow, alpha } from '../lib/theme';
 import { QuadraMark } from './QuadraMark';
 import { Icon } from './Icon';
+import { UserAvatar } from './UserAvatar';
+import { useUnreadCount } from '../lib/notifications';
 
 export function TopBar({ title, subtitle }: { title: string; subtitle?: string }) {
   const { me } = useApp();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const initials = (me?.name ?? '?').split(' ').map((x) => x[0]).slice(0, 2).join('');
+  const unread = useUnreadCount();
   return (
     <View style={{ paddingTop: insets.top + 10, paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12,
       backgroundColor: C.bg, borderBottomWidth: 1, borderColor: C.lineSoft }}>
@@ -23,13 +25,18 @@ export function TopBar({ title, subtitle }: { title: string; subtitle?: string }
         <Text style={{ color: C.muted, fontSize: 12, fontWeight: '600' }} numberOfLines={1}>{subtitle ?? me?.organization.name}</Text>
         <Text style={{ color: C.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.4 }} numberOfLines={1}>{title}</Text>
       </View>
-      <Pressable onPress={() => router.push('/profile')} accessibilityLabel="Bildirimler"
+      <Pressable onPress={() => router.push('/notifications')} accessibilityLabel={unread ? `Bildirimler, ${unread} yeni` : 'Bildirimler'}
         style={{ width: 36, height: 36, borderRadius: 10, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }}>
         <Icon name="bell" size={17} color={C.muted2} />
+        {unread > 0 && (
+          <View style={{ position: 'absolute', top: -4, right: -4, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4,
+            backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: C.bg }}>
+            <Text style={{ color: '#fff', fontSize: 9.5, fontWeight: '900' }}>{unread > 9 ? '9+' : unread}</Text>
+          </View>
+        )}
       </Pressable>
-      <Pressable onPress={() => router.push('/profile')} accessibilityLabel="Profil"
-        style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>{initials}</Text>
+      <Pressable onPress={() => router.push('/profile')} accessibilityLabel="Profil">
+        <UserAvatar size={36} />
       </Pressable>
     </View>
   );

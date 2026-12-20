@@ -33,7 +33,7 @@ from .insights import age_norms, athlete_profile, report_facts
 from .reports import generate_report
 from . import plans as P
 from .athlete_import import ImportError_, parse as parse_import, summary as import_summary, template_xlsx, tr_fold
-from .services import (check_password, issue_token, token_hash, recompute_result,
+from .services import (check_password, hash_password, issue_token, token_hash, recompute_result,
                        seed_reference_data, utcnow)
 from . import worker
 
@@ -120,6 +120,7 @@ class Ctx:
     org_id: str
     role: str
     team_ids: list
+    token_hash: str = ""
 
     def can_team(self, team_id: str) -> bool:
         # Antrenör yalnız sorumlu olduğu takımlarda işlem yapar; boş liste hiçbir takım demektir.
@@ -140,7 +141,7 @@ def ctx(authorization: str = Header(default=""), x_org_id: Optional[str] = Heade
     if not ms:
         raise HTTPException(403, "kulüp üyeliği yok")
     m = ms[0]
-    return Ctx(user=user, org_id=m.organization_id, role=m.role, team_ids=m.team_ids or [])
+    return Ctx(user=user, org_id=m.organization_id, role=m.role, team_ids=m.team_ids or [], token_hash=tok.token_hash)
 
 
 def require_admin(c: Ctx):
@@ -203,6 +204,7 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
 def _me_out(c: Ctx, org: Organization) -> dict:
     return {"id": c.user.id, "name": c.user.name, "email": c.user.email, "title": c.user.title,
             "phone": c.user.phone, "role": c.role,
+            "avatar_url": f"/v1/me/avatar?v={c.user.avatar_sha256[:12]}" if c.user.avatar_sha256 else None,
             "organization": {"id": org.id, "name": org.name, "city": org.city,
                              "logo_url": f"/v1/organization/logo?v={org.logo_sha256[:12]}" if org.logo_sha256 else None,
                              "plan": P.plan_of(org)}}
@@ -291,6 +293,136 @@ def get_logo(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
         raise HTTPException(404, "logo yok")
     return Response(Path(org.logo_path).read_bytes(), media_type=org.logo_type,
                     headers={"Cache-Control": "private, max-age=86400"})
+
+
+def _read_image(file: UploadFile, what: str) -> tuple[bytes, str]:
+    data = file.file.read(MAX_LOGO_BYTES + 1)
+    if len(data) > MAX_LOGO_BYTES:
+        raise HTTPException(413, f"{what} en fazla 2 MB olabilir")
+    ctype = next((t for sig, t in LOGO_MAGIC.items() if data.startswith(sig)), None)
+    if ctype == "image/webp" and data[8:12] != b"WEBP":
+        ctype = None
+    if not ctype:
+        raise HTTPException(415, f"{what} PNG, JPEG veya WEBP olmalı")
+    return data, ctype
+
+
+@app.put("/v1/me/avatar")
+def upload_avatar(file: UploadFile = File(...), c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Kullanıcının profil görseli: PNG, JPEG veya WEBP, en fazla 2 MB."""
+    data, ctype = _read_image(file, "profil görseli")
+    u = db.get(User, c.user.id)
+    path = VIDEO_DIR.parent / "avatars" / f"{u.id}.{LOGO_TYPES[ctype]}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if u.avatar_path and Path(u.avatar_path) != path:
+        Path(u.avatar_path).unlink(missing_ok=True)
+    path.write_bytes(data)
+    u.avatar_path, u.avatar_sha256, u.avatar_type = str(path), hashlib.sha256(data).hexdigest(), ctype
+    db.commit()
+    c.user = u
+    return _me_out(c, db.get(Organization, c.org_id))
+
+
+@app.delete("/v1/me/avatar")
+def delete_avatar(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    u = db.get(User, c.user.id)
+    if u.avatar_path:
+        Path(u.avatar_path).unlink(missing_ok=True)
+    u.avatar_path = u.avatar_sha256 = u.avatar_type = None
+    db.commit()
+    c.user = u
+    return _me_out(c, db.get(Organization, c.org_id))
+
+
+@app.get("/v1/me/avatar")
+def get_avatar(c: Ctx = Depends(ctx)):
+    u = c.user
+    if not u.avatar_path or not Path(u.avatar_path).exists():
+        raise HTTPException(404, "profil görseli yok")
+    return Response(Path(u.avatar_path).read_bytes(), media_type=u.avatar_type,
+                    headers={"Cache-Control": "private, max-age=86400"})
+
+
+class PasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(max_length=200)
+
+
+@app.post("/v1/me/password")
+def change_password(body: PasswordIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Şifre değiştirme. Mevcut şifre doğrulanır; diğer cihazlardaki oturumlar kapanır, bu oturum açık kalır."""
+    u = db.get(User, c.user.id)
+    if not check_password(body.current_password, u.password_hash):
+        raise HTTPException(400, "mevcut şifre hatalı")
+    new = body.new_password
+    if len(new) < 8:
+        raise HTTPException(400, "yeni şifre en az 8 karakter olmalı")
+    if new == body.current_password:
+        raise HTTPException(400, "yeni şifre eskisiyle aynı olamaz")
+    u.password_hash = hash_password(new)
+    closed = 0
+    for t in db.scalars(select(ApiToken).where(ApiToken.user_id == u.id, ApiToken.token_hash != c.token_hash)):
+        db.delete(t)
+        closed += 1
+    db.commit()
+    return {"ok": True, "other_sessions_closed": closed}
+
+
+@app.get("/v1/notifications")
+def notifications(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Bildirimler: inceleme bekleyen denemeler, yeni sonuçlar, raporlar; yöneticiye FutbolOkulu uyarıları.
+    Antrenör yalnız sorumlu olduğu takımların sporcularını görür."""
+    since = datetime.now(timezone.utc) - timedelta(days=14)
+    items: list[dict] = []
+    if c.role == "admin":
+        visible = None
+    else:
+        today = date.today()
+        visible = set(db.scalars(select(TeamMembership.athlete_id).where(
+            TeamMembership.team_id.in_(c.team_ids or ["-"]), TeamMembership.start_date <= today,
+            (TeamMembership.end_date.is_(None)) | (TeamMembership.end_date >= today))))
+    names = {a.id: f"{a.first_name} {a.last_name}" for a in db.scalars(
+        select(Athlete).where(Athlete.organization_id == c.org_id))}
+
+    def ok(aid):
+        return visible is None or aid in visible
+
+    for a in db.scalars(select(Attempt).where(Attempt.organization_id == c.org_id, Attempt.status == "review_required",
+                                              Attempt.captured_at >= since).order_by(Attempt.captured_at.desc()).limit(30)):
+        if ok(a.athlete_id):
+            items.append({"id": f"att:{a.id}", "kind": "review", "title": "İnceleme bekleyen deneme",
+                          "body": f"{names.get(a.athlete_id, 'Sporcu')}: otomatik ölçüm emin olamadı, kontrol edin.",
+                          "at": _iso(a.captured_at), "link": f"/session/{a.session_id}"})
+    for r in db.scalars(select(TestResult).where(TestResult.organization_id == c.org_id, TestResult.status == "published",
+                                                 TestResult.updated_at >= since).order_by(TestResult.updated_at.desc()).limit(30)):
+        if ok(r.athlete_id):
+            m = next((x for x in r.metrics or [] if x.get("primary") or x.get("code") == "jump_height"), None)
+            val = f"{m['value']:g} {m['unit']}" if m else ""
+            items.append({"id": f"res:{r.id}:{r.revision}", "kind": "result",
+                          "title": "Sonuç düzeltildi" if r.revision > 1 else "Yeni sonuç",
+                          "body": f"{names.get(r.athlete_id, 'Sporcu')} · CMJ {val}".strip(),
+                          "at": _iso(r.updated_at), "link": f"/athlete/{r.athlete_id}"})
+    for rep in db.scalars(select(AthleteReport).where(AthleteReport.organization_id == c.org_id,
+                                                      AthleteReport.created_at >= since).order_by(AthleteReport.created_at.desc()).limit(10)):
+        if ok(rep.athlete_id):
+            items.append({"id": f"rep:{rep.id}", "kind": "report", "title": "Gelişim raporu hazır",
+                          "body": names.get(rep.athlete_id, "Sporcu"), "at": _iso(rep.created_at),
+                          "link": f"/report/{rep.athlete_id}"})
+    if c.role == "admin":
+        conn = db.scalar(select(IntegrationConnection).where(IntegrationConnection.organization_id == c.org_id,
+                                                             IntegrationConnection.provider == "futbolokulu"))
+        summ = (conn.last_sync_summary or {}) if conn else {}
+        at = _iso(conn.last_sync_at) if conn and conn.last_sync_at else None
+        if summ.get("pending_matches"):
+            items.append({"id": f"fo:pm:{at}", "kind": "integration", "title": "Eşleşme bekleyen sporcular",
+                          "body": f"{len(summ['pending_matches'])} FutbolOkulu sporcusu için profil seçin.", "at": at,
+                          "link": "/integrations"})
+        if summ.get("coaches_pending"):
+            items.append({"id": f"fo:cp:{at}", "kind": "integration", "title": "Davet bekleyen antrenörler",
+                          "body": f"{len(summ['coaches_pending'])} antrenörün Quadra Lab hesabı yok.", "at": at,
+                          "link": "/integrations"})
+    items.sort(key=lambda x: x["at"] or "", reverse=True)
+    return {"items": items[:50]}
 
 
 # ================================================================ takım ve sporcu

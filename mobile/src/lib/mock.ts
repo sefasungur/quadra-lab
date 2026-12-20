@@ -1,7 +1,7 @@
 /* Önizleme/demo modu için bellek içi API. Sunucu kurallarının sade bir kopyası. */
 import { ApiError, type Api } from './api';
 import { CATALOG } from './catalog';
-import type { Athlete, AthleteReport, Attempt, ImportResult, Me, Participant, PlanInfo, Result, Team, TestSession } from './types';
+import type { AppNotification, Athlete, AthleteReport, Attempt, ImportResult, Me, Participant, PlanInfo, Result, Team, TestSession } from './types';
 import { buildProfile, demoReport } from './mockInsights';
 
 const PROTOCOL = {
@@ -194,6 +194,28 @@ export function createMockApi(): Api {
     async updateOrg(p) { await wait(200); Object.assign(me.organization, p); return clone(me); },
     async uploadLogo(uri) { await wait(300); me.organization.logo_url = uri; return clone(me); },
     async deleteLogo() { await wait(150); me.organization.logo_url = null; return clone(me); },
+    async uploadAvatar(uri) { await wait(300); me.avatar_url = uri; return clone(me); },
+    async deleteAvatar() { await wait(150); me.avatar_url = null; return clone(me); },
+    async changePassword(current, next) {
+      await wait(400);
+      if (!current) throw new Error('Mevcut şifre hatalı');
+      if (next.length < 8) throw new Error('Yeni şifre en az 8 karakter olmalı');
+      return { ok: true, other_sessions_closed: 1 };
+    },
+    async notifications() {
+      await wait(150);
+      const name = (aid: string) => athletes.find((a) => a.id === aid)?.name ?? 'Sporcu';
+      const recent = results.filter((r) => r.status === 'published').sort((a, b) => b.measured_at.localeCompare(a.measured_at)).slice(0, 4);
+      const items: AppNotification[] = [
+        { id: 'n_review', kind: 'review', title: 'İnceleme bekleyen deneme', body: `${name('ath_3')}: otomatik ölçüm emin olamadı, kontrol edin.`,
+          at: '2026-12-06T15:20:00Z', link: '/(tabs)/sessions' },
+        ...recent.map((r) => ({ id: `n_${r.id}`, kind: 'result' as const, title: 'Yeni sonuç',
+          body: `${name(r.athlete_id)} · CMJ ${r.metrics[0].value} cm`, at: r.measured_at, link: `/athlete/${r.athlete_id}` })),
+        { id: 'n_fo', kind: 'integration', title: 'Davet bekleyen antrenörler', body: '1 antrenörün Quadra Lab hesabı yok.',
+          at: '2026-12-05T09:00:00Z', link: '/integrations' },
+      ];
+      return { items };
+    },
     async athleteProfile(aid) {
       await wait(120);
       const a = athletes.find((x) => x.id === aid);

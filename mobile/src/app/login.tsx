@@ -1,26 +1,53 @@
 import React, { useState } from 'react';
-import { Image, KeyboardAvoidingView, Platform, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, ErrorText, P, Screen, s } from '../components/ui';
+import { QuadraMark } from '../components/QuadraMark';
+import { Button, ErrorText } from '../components/ui';
 import { DEFAULT_API_URL } from '../lib/api';
 import { useApp } from '../lib/app-state';
-import { C } from '../lib/theme';
+import { C, alpha } from '../lib/theme';
+
+function Field({ label, value, onText, secure, right, ...rest }: {
+  label: string; value: string; onText: (v: string) => void; secure?: boolean; right?: React.ReactNode;
+} & React.ComponentProps<typeof TextInput>) {
+  const [focus, setFocus] = useState(false);
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={{ color: C.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 }}>{label.toLocaleUpperCase('tr')}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', height: 52, borderRadius: 14, backgroundColor: C.surface2,
+        borderWidth: 1, borderColor: focus ? alpha(C.lime, 0.6) : C.lineSoft }}>
+        <TextInput value={value} onChangeText={onText} secureTextEntry={secure} placeholderTextColor={C.faint}
+          onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} autoCapitalize="none" autoCorrect={false}
+          style={{ flex: 1, color: C.text, fontSize: 16, paddingHorizontal: 14, height: '100%' }} {...rest} />
+        {right}
+      </View>
+    </View>
+  );
+}
 
 export default function Login() {
   const { signIn, signInDemo, apiUrl } = useApp();
-  const [url, setUrl] = useState(apiUrl || DEFAULT_API_URL || 'http://192.168.1.20:8000');
-  const [email, setEmail] = useState('antrenor@quadra.lab');
+  const insets = useSafeAreaInsets();
+  const [url, setUrl] = useState(apiUrl || DEFAULT_API_URL);
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [show, setShow] = useState(false);
+  const [server, setServer] = useState(false);
+  const [forgot, setForgot] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   async function submit() {
-    setBusy(true);
     setErr(null);
+    if (!email.trim() || !password) { setErr('E-posta ve şifrenizi girin.'); return; }
+    setBusy(true);
     try {
       await signIn(url, email, password);
     } catch (e: any) {
-      setErr(e?.message?.includes('Network') ? 'Sunucuya ulaşılamadı. Adresi ve Wi-Fi bağlantısını kontrol edin.' : e?.message ?? String(e));
+      const m = e?.message ?? String(e);
+      setErr(/Network|fetch/i.test(m) ? 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.'
+        : /hatalı|401/.test(m) ? 'E-posta veya şifre hatalı.' : m);
     } finally {
       setBusy(false);
     }
@@ -28,28 +55,38 @@ export default function Login() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen style={{ paddingTop: 72 }}>
-        <View style={{ alignItems: 'center', gap: 12, marginBottom: 18 }}>
-          <Image source={require('../../assets/icon.png')} style={{ width: 92, height: 92, borderRadius: 22 }} />
-          <Text style={{ color: C.text, fontSize: 30, fontWeight: '800', letterSpacing: 0.5 }}>QUADRA LAB</Text>
-          <P muted style={{ textAlign: 'center' }}>Telefonla saha testi · CMJ pilotu</P>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 22, paddingTop: insets.top + 40, paddingBottom: insets.bottom + 24, gap: 16 }}
+        keyboardShouldPersistTaps="handled">
+        <View style={{ alignItems: 'center', gap: 10, marginBottom: 10 }}>
+          <QuadraMark size={72} />
+          <Text style={{ color: C.text, fontSize: 28, fontWeight: '900', letterSpacing: -0.5 }}>Quadra Lab</Text>
+          <Text style={{ color: C.muted, textAlign: 'center' }}>Telefonla sporcu testleri</Text>
         </View>
-        <View>
-          <Text style={s.label}>Sunucu adresi</Text>
-          <TextInput style={s.input} value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholderTextColor={C.muted} />
-        </View>
-        <View>
-          <Text style={s.label}>E-posta</Text>
-          <TextInput style={s.input} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholderTextColor={C.muted} />
-        </View>
-        <View>
-          <Text style={s.label}>Şifre</Text>
-          <TextInput style={s.input} value={password} onChangeText={setPassword} secureTextEntry placeholderTextColor={C.muted} onSubmitEditing={submit} />
-        </View>
+
+        <Field label="E-posta" value={email} onText={setEmail} keyboardType="email-address" textContentType="username"
+          autoComplete="email" placeholder="ornek@kulup.com" returnKeyType="next" />
+        <Field label="Şifre" value={password} onText={setPassword} secure={!show} textContentType="password"
+          autoComplete="password" returnKeyType="go" onSubmitEditing={submit}
+          right={<Text onPress={() => setShow((x) => !x)} style={{ color: C.muted, fontWeight: '700', paddingHorizontal: 14 }}>{show ? 'Gizle' : 'Göster'}</Text>} />
+
+        <Text onPress={() => setForgot((x) => !x)} style={{ color: C.lime, fontWeight: '700', alignSelf: 'flex-end' }}>Şifremi unuttum</Text>
+        {forgot && (
+          <View style={{ padding: 12, borderRadius: 12, backgroundColor: C.surface, borderWidth: 1, borderColor: C.lineSoft }}>
+            <Text style={{ color: C.muted, fontSize: 13.5 }}>Kulüp yöneticinizden şifrenizi sıfırlamasını isteyin. Giriş yaptıktan sonra Profil → Şifre değiştir ile kendi şifrenizi belirleyebilirsiniz.</Text>
+          </View>
+        )}
+
         <ErrorText error={err} />
         <Button title="Giriş yap" onPress={submit} loading={busy} />
         <Button title="Demo verisiyle dene" kind="ghost" onPress={signInDemo} />
-      </Screen>
+
+        <Pressable onPress={() => setServer((x) => !x)} style={{ alignSelf: 'center', paddingVertical: 6 }}>
+          <Text style={{ color: C.faint, fontSize: 12.5 }}>Sunucu: {url.replace(/^https?:\/\//, '')} · {server ? 'gizle' : 'değiştir'}</Text>
+        </Pressable>
+        {server && (
+          <Field label="Sunucu adresi" value={url} onText={setUrl} keyboardType="url" />
+        )}
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }

@@ -4,6 +4,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Aura, Glass } from '../components/kit';
 import { ClubLogo } from '../components/ClubLogo';
+import { UserAvatar } from '../components/UserAvatar';
 import { Icon } from '../components/Icon';
 import { Button } from '../components/ui';
 import { useApp } from '../lib/app-state';
@@ -16,7 +17,6 @@ export default function Profile() {
   const { mode, setMode } = useThemeMode();
   const { plan, isPro } = usePlan();
   const router = useRouter();
-  const initials = (me?.name ?? '?').split(' ').map((x) => x[0]).slice(0, 2).join('');
   const admin = me?.role === 'admin';
   const rows: [string, string][] = [
     ['E-posta', me?.email ?? '–'],
@@ -32,11 +32,7 @@ export default function Profile() {
       <ScrollView contentContainerStyle={{ padding: 18, paddingTop: 96, gap: 14, paddingBottom: 40 }}>
         <View style={{ alignItems: 'center', gap: 8 }}>
           <View style={[{ borderRadius: 52 }, glow(C.lime, 24, 0.35)]}>
-            <View style={{ width: 96, height: 96, borderRadius: 48, padding: 0 }}>
-              <View style={{ flex: 1, borderRadius: 48, backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ color: '#FFFFFF', fontSize: 32, fontWeight: '800' }}>{initials}</Text>
-              </View>
-            </View>
+            <UserAvatar size={96} />
           </View>
           <Text style={{ color: C.text, fontSize: 24, fontWeight: '900', letterSpacing: -0.4, marginTop: 6 }}>{me?.name}</Text>
           {me?.title ? <Text style={{ color: C.lime, fontWeight: '700' }}>{me.title}</Text> : null}
@@ -78,6 +74,8 @@ export default function Profile() {
           {([
             ['upload', 'Excel ile sporcu ekle', '/import', !isPro],
             ['shield', 'Entegrasyonlar · FutbolOkulu.org', '/integrations', !isPro],
+            ['bell', 'Bildirimler', '/notifications', false],
+            ['lock', 'Şifre değiştir', '/password', false],
           ] as const).map(([icon, label, href, pro], i) => (
             <Pressable key={href} onPress={() => router.push(href)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, borderTopWidth: i ? 1 : 0, borderColor: C.lineSoft }}>
               <Icon name={icon} size={18} color={C.text} />

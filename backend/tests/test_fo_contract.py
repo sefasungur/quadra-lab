@@ -282,3 +282,9 @@ def test_sandbox_reassign(env):
 def test_fo_sync_all_runs_connected_pro_clubs(env):
     # env'deki bağlantı sahte FutbolOkulu sunucusuna bağlı; sandbox kulübü atlanır
     assert main.fo_sync_all() >= 1
+
+
+def test_notifications_list_results(env):
+    client, h = env
+    items = client.get("/v1/notifications", headers=h).json()["items"]
+    assert any(i["kind"] == "result" and i["link"].startswith("/athlete/") for i in items)

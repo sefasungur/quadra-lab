@@ -43,6 +43,9 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(300))
     title: Mapped[Optional[str]] = mapped_column(String(100))
     phone: Mapped[Optional[str]] = mapped_column(String(40))
+    avatar_path: Mapped[Optional[str]] = mapped_column(String(500))
+    avatar_sha256: Mapped[Optional[str]] = mapped_column(String(64))
+    avatar_type: Mapped[Optional[str]] = mapped_column(String(40))
     memberships: Mapped[list["Membership"]] = relationship(back_populates="user")
 
 

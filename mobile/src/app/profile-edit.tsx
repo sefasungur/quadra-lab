@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { ClubLogo } from '../components/ClubLogo';
+import { UserAvatar } from '../components/UserAvatar';
 import { Glass } from '../components/kit';
 import { Icon } from '../components/Icon';
 import { Button, ErrorText } from '../components/ui';
@@ -36,6 +37,7 @@ export default function ProfileEdit() {
   const [city, setCity] = useState(me?.organization.city ?? '');
   const [busy, setBusy] = useState(false);
   const [logoBusy, setLogoBusy] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   async function pickLogo() {
@@ -59,6 +61,23 @@ export default function ProfileEdit() {
   async function removeLogo() {
     setLogoBusy(true);
     try { setMe(await api.deleteLogo()); } finally { setLogoBusy(false); }
+  }
+
+  async function pickAvatar() {
+    setErr(null);
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.85 });
+    if (res.canceled || !res.assets?.[0]) return;
+    const a = res.assets[0];
+    if (a.fileSize && a.fileSize > 2 * 1024 * 1024) { setErr('Profil görseli en fazla 2 MB olabilir.'); return; }
+    setAvatarBusy(true);
+    try { setMe(await api.uploadAvatar(a.uri, a.mimeType ?? 'image/jpeg')); }
+    catch (e: any) { setErr(e.message ?? 'Görsel yüklenemedi'); }
+    finally { setAvatarBusy(false); }
+  }
+
+  async function removeAvatar() {
+    setAvatarBusy(true);
+    try { setMe(await api.deleteAvatar()); } finally { setAvatarBusy(false); }
   }
 
   async function save() {
@@ -99,6 +118,22 @@ export default function ProfileEdit() {
             </View>
           </Glass>
         )}
+
+        <Glass style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <Pressable onPress={pickAvatar} disabled={avatarBusy} style={{ opacity: avatarBusy ? 0.5 : 1 }} accessibilityLabel="Profil görselini değiştir">
+            <UserAvatar size={72} />
+            <View style={{ position: 'absolute', right: -4, bottom: -4, width: 28, height: 28, borderRadius: 14, backgroundColor: C.lime, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: C.surface }}>
+              <Icon name="camera" size={13} color={C.limeInk} />
+            </View>
+          </Pressable>
+          <View style={{ flex: 1, gap: 8 }}>
+            <Text style={{ color: C.text, fontWeight: '800', fontSize: 16 }}>{avatarBusy ? 'Yükleniyor…' : 'Profil görseli'}</Text>
+            <View style={{ flexDirection: 'row', gap: 14 }}>
+              <Text onPress={avatarBusy ? undefined : pickAvatar} style={{ color: C.lime, fontWeight: '800' }}>{me?.avatar_url ? 'Değiştir' : 'Görsel seç'}</Text>
+              {me?.avatar_url ? <Text onPress={avatarBusy ? undefined : removeAvatar} style={{ color: C.muted, fontWeight: '700' }}>Kaldır</Text> : null}
+            </View>
+          </View>
+        </Glass>
 
         <Glass style={{ gap: 14 }}>
           <Text style={{ color: C.text, fontWeight: '800', fontSize: 16 }}>Kişisel bilgiler</Text>

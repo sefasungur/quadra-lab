@@ -112,6 +112,7 @@ export interface Me {
   title?: string | null;
   phone?: string | null;
   role: 'admin' | 'coach';
+  avatar_url?: string | null;
   organization: { id: string; name: string; city?: string | null; logo_url?: string | null; plan?: 'free' | 'pro' };
 }
 
@@ -212,4 +213,13 @@ export interface AthleteRow extends Athlete {
   last_cmj: { value: number; measured_at: string } | null;
   prev_cmj: { value: number; measured_at: string } | null;
   cmj_count: number;
+}
+
+export interface AppNotification {
+  id: string;
+  kind: 'review' | 'result' | 'report' | 'integration';
+  title: string;
+  body: string;
+  at: string | null;
+  link: string;
 }

@@ -22,8 +22,8 @@ const ROWS: [IconName | 'none', string, string, string][] = [
 
 // Mağaza fiyatı gelene kadar gösterilen örnek paketler (web önizlemesi ve demo).
 const SAMPLE: ProPackage[] = [
-  { id: 'annual', title: 'Yıllık', price: '₺4.990 / yıl', period: 'annual' },
-  { id: 'monthly', title: 'Aylık', price: '₺549 / ay', period: 'monthly' },
+  { id: 'annual', title: 'Yıllık', price: '₺3.000 / yıl', period: 'annual' },
+  { id: 'monthly', title: 'Aylık', price: '₺300 / ay', period: 'monthly' },
 ];
 
 export default function Pro() {

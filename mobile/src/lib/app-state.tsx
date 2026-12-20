@@ -32,6 +32,8 @@ interface AppState {
   setMe(m: Me): void;
   /** Kulüp logosu için resim kaynağı (sunucuda yetki başlığıyla). */
   logoSource: { uri: string; headers?: Record<string, string> } | null;
+  /** Kullanıcının profil görseli. */
+  avatarSource: { uri: string; headers?: Record<string, string> } | null;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -108,7 +110,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { uri: apiUrl + logoUrl, headers: tokenRef.current ? { Authorization: `Bearer ${tokenRef.current}` } : undefined };
   }, [logoUrl, demo, apiUrl]);
 
-  const value = { ready, demo, api, me, apiUrl, uploads, signIn, signInDemo, signOut, setMe, logoSource };
+  const avatarUrl = me?.avatar_url;
+  const avatarSource = useMemo(() => {
+    if (!avatarUrl) return null;
+    if (demo || /^(data:|blob:|file:|https?:)/.test(avatarUrl)) return { uri: avatarUrl };
+    return { uri: apiUrl + avatarUrl, headers: tokenRef.current ? { Authorization: `Bearer ${tokenRef.current}` } : undefined };
+  }, [avatarUrl, demo, apiUrl]);
+
+  const value = { ready, demo, api, me, apiUrl, uploads, signIn, signInDemo, signOut, setMe, logoSource, avatarSource };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
