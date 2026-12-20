@@ -1192,12 +1192,12 @@ def sandbox_info(conn: IntegrationConnection = Depends(integration_conn), db: Se
 
 
 @app.post("/v1/integrations/futbolokulu/sandbox/{scenario}")
-def sandbox_scenario(scenario: str, athleteExternalId: Optional[str] = None,
+def sandbox_scenario(scenario: str, athleteExternalId: Optional[str] = None, toAthleteExternalId: Optional[str] = None,
                      conn: IntegrationConnection = Depends(integration_conn), db: Session = Depends(get_db)):
     from . import fo_sandbox
     org = _sandbox_org(db, conn)
     try:
-        return fo_sandbox.run_scenario(db, org, scenario, athleteExternalId)
+        return fo_sandbox.run_scenario(db, org, scenario, athleteExternalId, toAthleteExternalId)
     except LookupError as e:
         db.rollback()
         raise HTTPException(404, {"error": "not_found", "message": str(e)})

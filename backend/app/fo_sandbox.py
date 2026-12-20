@@ -150,7 +150,7 @@ def info(db: Session, org: Organization) -> dict:
         rows.append({"quadraId": a.id, "externalId": mapped.get(a.id), "name": f"{a.first_name} {a.last_name}",
                      "birthYear": a.birth_year, "consentWithdrawn": a.consent_withdrawn_at is not None})
     return {"club": org.name, "sandbox": True, "athletes": rows,
-            "scenarios": ["new_result", "correct", "revoke", "withdraw_consent", "restore_consent"],
+            "scenarios": ["new_result", "correct", "revoke", "reassign", "withdraw_consent", "restore_consent"],
             "lateMapping": "Eşlemesi olmayan profili PUT /v1/integrations/futbolokulu/mappings ile bağlayın; "
                            "geçmiş sonucu bir sonraki çekimde gelir."}
 
@@ -171,7 +171,8 @@ def _latest_result(db, athlete: Athlete) -> TestResult:
     return r
 
 
-def run_scenario(db: Session, org: Organization, name: str, athlete_ext: str | None) -> dict:
+def run_scenario(db: Session, org: Organization, name: str, athlete_ext: str | None,
+                 to_ext: str | None = None) -> dict:
     system = db.scalar(select(User).where(User.email == SYSTEM_EMAIL))
     if name == "new_result":
         a = _athlete_by_ext(db, org, athlete_ext or "fo-athlete-951")
@@ -201,6 +202,26 @@ def run_scenario(db: Session, org: Organization, name: str, athlete_ext: str | N
         a = _athlete_by_ext(db, org, athlete_ext or "fo-athlete-952")
         set_consent(db, a, name == "restore_consent", system.id)
         r = _latest_result(db, a)
+    elif name == "reassign":
+        # Son sonucun denemeleri başka sporcuya taşınır (yanlış sporcuya kaydedilmiş ölçüm):
+        # eski sonuç revoked olur, yeni sporcuda yeni kimlikli sonuç oluşur
+        a = _athlete_by_ext(db, org, athlete_ext or "fo-athlete-952")
+        b = _athlete_by_ext(db, org, to_ext or "fo-athlete-953")
+        if a.id == b.id:
+            raise LookupError("kaynak ve hedef sporcu aynı")
+        old = _latest_result(db, a)
+        sess = db.get(TestSession, old.session_id)
+        if not any(p.athlete_id == b.id for p in sess.participants):
+            sess.participants.append(SessionParticipant(athlete_id=b.id, position=len(sess.participants)))
+        for at in db.scalars(select(Attempt).where(Attempt.session_id == sess.id, Attempt.athlete_id == a.id)):
+            at.athlete_id = b.id
+        db.flush()
+        old = recompute_result(db, sess.id, a.id, system.id, "sandbox: reassign (kaynak)")
+        new = recompute_result(db, sess.id, b.id, system.id, "sandbox: reassign (hedef)")
+        db.commit()
+        return {"scenario": name,
+                "from": {"externalResultId": old.id, "revision": old.revision, "status": old.status},
+                "to": {"externalResultId": new.id, "revision": new.revision, "status": new.status}}
     else:
         raise LookupError(f"bilinmeyen senaryo: {name}")
     db.commit()

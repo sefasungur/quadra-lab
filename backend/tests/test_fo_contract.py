@@ -236,3 +236,44 @@ def test_sandbox_scenarios(env):
     ih2 = {"Authorization": "Bearer " + client.post("/v1/integrations/futbolokulu/connect", headers=h).json()["token"]}
     bad = client.post("/v1/integrations/futbolokulu/sandbox/correct", headers=ih2)
     assert bad.status_code == 403 and bad.json()["error"] == "not_sandbox"
+
+
+def test_coach_removed_from_fo_loses_fo_teams_only():
+    from app import futbolokulu_sync
+    from app.models import IntegrationConnection, Team
+    db = SessionLocal()
+    org = Organization(name="Antrenör SK", plan="pro"); db.add(org); db.flush()
+    conn = IntegrationConnection(organization_id=org.id, provider="futbolokulu", token_hash=uuid.uuid4().hex)
+    db.add(conn); db.flush()
+    own = Team(organization_id=org.id, name="Kendi takımı"); db.add(own); db.flush()
+    coach = User(name="Hoca", email=f"hoca-{uuid.uuid4().hex[:6]}@t", password_hash="!"); db.add(coach); db.flush()
+    m = Membership(user_id=coach.id, organization_id=org.id, role="coach", team_ids=[own.id]); db.add(m); db.flush()
+    data = {"coaches": [{"id": "k1", "email": coach.email, "team_ids": ["t1"]}]}
+
+    class Stub:
+        def club(self): return {"id": "c", "name": "C"}
+        def teams(self): return [{"id": "t1", "name": "U14", "active": True}]
+        def athletes(self, tid): return []
+        def coaches(self): return data["coaches"]
+    futbolokulu_sync.sync(db, conn, Stub())
+    db.refresh(m)
+    assert len(m.team_ids) == 2 and own.id in m.team_ids
+    data["coaches"] = []
+    s = futbolokulu_sync.sync(db, conn, Stub())
+    db.refresh(m)
+    assert m.team_ids == [own.id] and s["coach_access_removed"] == 1
+    db.close()
+
+
+def test_sandbox_reassign(env):
+    from app import fo_sandbox
+    from app.models import Organization as O
+    db = SessionLocal()
+    from sqlalchemy import select
+    org = db.scalar(select(O).where(O.sandbox.is_(True)))
+    if org is None:
+        org, _ = fo_sandbox.setup(db)
+    out = fo_sandbox.run_scenario(db, org, "reassign", "fo-athlete-954", "fo-athlete-955")
+    assert out["from"]["status"] == "revoked" and out["to"]["status"] == "published"
+    assert out["from"]["externalResultId"] != out["to"]["externalResultId"]
+    db.close()

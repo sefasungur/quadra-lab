@@ -22,6 +22,8 @@ Quadra Lab’de bir antrenör yalnız sorumlu olduğu takımların güncel kadro
 3. FutbolOkulu’nda takımdan alınan antrenör, bir sonraki çekimde Quadra Lab’de de o takımı göremez.
 4. Quadra Lab hesabı olmayan antrenör çekim özetinde “davet bekleyen” olarak listelenir; otomatik hesap açılmaz.
 5. Kulüp yöneticisi tüm takımları görür.
+6. `GET /coaches` listesinden tamamen çıkan antrenörün FutbolOkulu takımlarındaki yetkisi de bir sonraki başarılı çekimde kapanır. Quadra Lab’de elle verilmiş, FutbolOkulu’na bağlı olmayan takım yetkileri korunur.
+7. Bir kişi birden çok kulüpte çalışabilir: aynı e-posta tek Quadra Lab kullanıcısıdır, yetkiler kulüp başına ayrı tutulur ve her kulübün FutbolOkulu çekimi yalnız o kulübün yetkisini değiştirir.
 
 Takım değiştiren sporcu eski takımın antrenörüne, değişiklik gününden itibaren görünmez. Geçmiş sonuçları sporcunun profilinde kalır.
 
@@ -291,6 +293,7 @@ Her sonuç iki geçerli otomatik denemeden oluşur. `GET /v1/integrations/futbol
 | `new_result` | Sporcuya ertesi güne yeni CMJ ölçümü eklenir | Yeni `externalResultId`, `revision: 1` |
 | `correct` | Son sonuca daha iyi bir geçerli deneme eklenir | Aynı kimlik, daha yüksek revizyon, yeni değer, aynı `measuredAt` |
 | `revoke` | Son sonucun denemeleri geçersiz sayılır | Aynı kimlik, daha yüksek revizyon, `revoked`, `insufficient_valid_attempts` |
+| `reassign` | Son sonucun denemeleri `toAthleteExternalId` sporcusuna taşınır (varsayılan Berk → Can) | Eski kimlik daha yüksek revizyonla `revoked`, hedef sporcuda yeni kimlikle `published` |
 | `withdraw_consent` | Sporcunun onayı geri çekilir | Tüm sonuçları `revoked`, `consent_withdrawn` |
 | `restore_consent` | Onay geri verilir | Aynı sonuçlar daha yüksek revizyonla `published` |
 

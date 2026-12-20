@@ -167,6 +167,9 @@ def sync(db: Session, conn: IntegrationConnection, client: FoClient) -> dict:
 
     # Antrenör sorumlulukları
     members = {m.user_id: m for m in db.scalars(select(Membership).where(Membership.organization_id == org_id))}
+    fo_team_ids = {t.id for t in ext_to_team.values()} | set(db.scalars(
+        select(TeamMapping.team_id).where(TeamMapping.connection_id == conn.id)))
+    listed: set[str] = set()
     for co in data["coaches"]:
         email = (co.get("email") or "").strip().lower()
         user = db.scalar(select(User).where(User.email == email)) if email else None
@@ -175,8 +178,18 @@ def sync(db: Session, conn: IntegrationConnection, client: FoClient) -> dict:
             summary["coaches_pending"].append({"name": co.get("name"), "email": email or None})
             continue
         if m.role == "coach":
-            m.team_ids = sorted({ext_to_team[str(t)].id for t in co.get("team_ids", []) if str(t) in ext_to_team})
+            listed.add(m.user_id)
+            # FutbolOkulu takımlarında yetki FutbolOkulu'ndan gelir; Quadra Lab'de elle açılan takımlar korunur
+            own = [t for t in (m.team_ids or []) if t not in fo_team_ids]
+            fo = {ext_to_team[str(t)].id for t in co.get("team_ids", []) if str(t) in ext_to_team}
+            m.team_ids = sorted(set(own) | fo)
             summary["coaches_linked"] += 1
+    # FutbolOkulu listesinden tamamen çıkan antrenörün FutbolOkulu takımlarındaki yetkisi kapanır
+    summary.setdefault("coach_access_removed", 0)
+    for uid, m in members.items():
+        if m.role == "coach" and uid not in listed and any(t in fo_team_ids for t in (m.team_ids or [])):
+            m.team_ids = [t for t in m.team_ids if t not in fo_team_ids]
+            summary["coach_access_removed"] += 1
 
     conn.last_sync_at = datetime.now(timezone.utc)
     conn.last_sync_summary = summary
