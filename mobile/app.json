@@ -89,7 +89,17 @@
     "updates": {
       "enabled": true,
       "checkAutomatically": "ON_LOAD",
-      "fallbackToCacheTimeout": 0
+      "fallbackToCacheTimeout": 0,
+      "url": "https://u.expo.dev/6e772ba1-300d-415c-9adb-fa4aa79032fe"
+    },
+    "owner": "sefasungurs-team",
+    "extra": {
+      "router": {
+        "asyncRoutes": false
+      },
+      "eas": {
+        "projectId": "6e772ba1-300d-415c-9adb-fa4aa79032fe"
+      }
     }
   }
 }
