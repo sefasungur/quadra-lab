@@ -1,4 +1,5 @@
 # main'e her gönderimde sunucu testleri çalışır; geçerse sunucu son kodu çekip yeniden kurulur.
+# Not: lab.quadrafutbol.com (CyberPanel) sunucusu kendini quadra-lab-update.timer ile 5 dakikada bir günceller (deploy/native); aşağıdaki deploy işi yalnız SERVER_HOST sırrı tanımlıysa çalışır.
 # Gerekli repo sırları (Settings → Secrets and variables → Actions):
 #   SERVER_HOST         sunucu IP'si veya lab.quadrafutbol.com
 #   SERVER_SSH_KEY      "deploy" kullanıcısının özel anahtarı (ed25519)

@@ -13,9 +13,12 @@ if [ ! -s "$MODEL" ]; then
   sudo -u quadra curl -fsSL -o "$MODEL" \
     https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task
 fi
-install -m 644 deploy/native/quadra-lab.service /etc/systemd/system/quadra-lab.service
+for u in quadra-lab.service quadra-lab-update.service quadra-lab-update.timer; do
+  install -m 644 "deploy/native/$u" "/etc/systemd/system/$u"
+done
 systemctl daemon-reload
 systemctl enable --quiet quadra-lab
+systemctl enable --quiet --now quadra-lab-update.timer
 systemctl restart quadra-lab
 PORT=$(grep -E '^QL_API_PORT=' deploy/.env | cut -d= -f2); PORT=${PORT:-8010}
 for i in $(seq 1 30); do

@@ -1,0 +1,7 @@
+[Unit]
+Description=Quadra Lab otomatik güncelleme (GitHub main)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/quadra-lab/deploy/native/auto-update.sh
