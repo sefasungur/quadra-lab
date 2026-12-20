@@ -1,38 +1,49 @@
-# FutbolOkulu.org ↔ Quadra Lab entegrasyonu: FutbolOkulu tarafından istenen uç noktalar
+# FutbolOkulu.org entegrasyonu: istenen uç noktalar
 
-Sürüm 0.1 · 20 Aralık 2026
+20 Aralık 2026 · Quadra Lab
 
-Bu belge, Quadra Lab'in FutbolOkulu.org'dan **takım, sporcu ve antrenör sorumluluklarını** çekebilmesi için FutbolOkulu tarafında açılması gereken API'yi tanımlar. Sonuçların ters yönde (Quadra Lab → FutbolOkulu) aktarımı ayrı bir sözleşmedir ve Quadra Lab'de hazırdır (`GET /v1/integrations/futbolokulu/results`).
+Quadra Lab, FutbolOkulu.org’dan takım, sporcu ve antrenör sorumluluklarını kulüp anahtarıyla, yalnız okuma yetkisiyle çeker. Ölçüm sonuçları ters yönde akar: FutbolOkulu.org sonuçları Quadra Lab’den sayfalı olarak çeker (bölüm “Sonuçların FutbolOkulu’na aktarımı”).
 
-## 1. Yetkilendirme ve kapsam
+## Yetkilendirme ve kapsam
 
-- Kulüp yöneticisi FutbolOkulu panelinde **"Quadra Lab bağlantısı"** oluşturur ve tek seferlik gösterilen bir **kulüp anahtarı** alır. Bu anahtarı Quadra Lab'de Profil → Entegrasyonlar ekranına girer.
-- Her istek `Authorization: Bearer <kulüp anahtarı>` başlığıyla gelir. Anahtar **tek kulübe** bağlıdır; dönen tüm kayıtlar o kulübe aittir.
-- Anahtarın kapsamı yalnız okumadır: `teams:read`, `athletes:read`, `coaches:read`. Ödeme, iletişim ve sağlık bilgileri dönmez.
-- Anahtar FutbolOkulu panelinden iptal edilebilmelidir. İptal edilmiş anahtar `401` döner.
-- Hız sınırı: kulüp başına dakikada 60 istek yeterlidir. Aşımda `429` ve `Retry-After` başlığı.
-- Taban adres önerisi: `https://futbolokulu.org/api/quadra/v1` (Quadra Lab'de `QL_FO_BASE_URL` ile değiştirilebilir).
+- Kulüp yöneticisi FutbolOkulu panelinde “Quadra Lab bağlantısı” oluşturur ve tek seferlik gösterilen bir kulüp anahtarı alır. Anahtarı Quadra Lab’de Profil → Entegrasyonlar ekranına girer.
+- Her istek `Authorization: Bearer <kulüp anahtarı>` başlığıyla gelir. Anahtar tek kulübe bağlıdır; dönen tüm kayıtlar o kulübe aittir.
+- Kapsam yalnız okumadır: `teams:read`, `athletes:read`, `coaches:read`. Ödeme, iletişim ve sağlık bilgisi dönmez.
+- Anahtar FutbolOkulu panelinden iptal edilebilir; iptal edilmiş anahtar `401` döner.
+- Hız sınırı: kulüp başına dakikada 60 istek. Aşımda `429` ve `Retry-After` başlığı.
+- Taban adres önerisi: `https://futbolokulu.org/api/quadra/v1`.
 
-## 2. Antrenör yetkisi kuralı
+## Antrenör yetkisi kuralı
 
-Quadra Lab'de bir antrenör **yalnız sorumlu olduğu takımların güncel kadrosundaki sporcuları** görür ve onlar için test açar. Bu sorumluluk FutbolOkulu'ndan gelir:
+Quadra Lab’de bir antrenör yalnız sorumlu olduğu takımların güncel kadrosundaki sporcuları görür, onlar için test açar ve sonuçlarını düzenler. Bu sorumluluk FutbolOkulu’ndan gelir.
 
-- `GET /coaches` her antrenörün e-postasını ve sorumlu olduğu takım kimliklerini döner.
-- Quadra Lab, antrenörü **aynı e-postalı** Quadra Lab kullanıcısıyla eşler ve yetkisini her çekimde FutbolOkulu'ndaki takımlarla değiştirir. FutbolOkulu'nda takımdan alınan antrenör, bir sonraki çekimde Quadra Lab'de de o takımı göremez.
-- Quadra Lab hesabı olmayan antrenörler çekim özetinde "davet bekleyen" olarak listelenir; otomatik hesap açılmaz.
-- Kulüp yöneticisi tüm takımları görür.
+1. `GET /coaches` her antrenörün e-postasını ve sorumlu olduğu takım kimliklerini döner.
+2. Quadra Lab antrenörü aynı e-postalı Quadra Lab kullanıcısıyla eşler. Yetkisi her çekimde FutbolOkulu’ndaki takımlarla değiştirilir.
+3. FutbolOkulu’nda takımdan alınan antrenör, bir sonraki çekimde Quadra Lab’de de o takımı göremez.
+4. Quadra Lab hesabı olmayan antrenör çekim özetinde “davet bekleyen” olarak listelenir; otomatik hesap açılmaz.
+5. Kulüp yöneticisi tüm takımları görür.
 
-## 3. Uç noktalar
+Takım değiştiren sporcu eski takımın antrenörüne, değişiklik gününden itibaren görünmez. Geçmiş sonuçları sporcunun profilinde kalır.
 
-### 3.1 `GET /club`
+## Uç noktalar
+
+| Uç nokta | Döner | Zorunlu |
+| --- | --- | --- |
+| `GET /club` | Kulübün kimliği ve adı (anahtar doğrulama) | Evet |
+| `GET /teams` | Kulübün takımları, yaş grubu, sezon, antrenör kimlikleri | Evet |
+| `GET /teams/{teamId}/athletes` | Takımın güncel kadrosu | Evet |
+| `GET /coaches` | Antrenörler, e-posta, sorumlu takımlar | Evet |
+| `GET /teams/{teamId}/attendance?date=YYYY-MM-DD` | O günün yoklaması | Hayır |
+
+### GET /club
 
 ```json
 { "id": "fo-club-83", "name": "Örnek Spor Kulübü" }
 ```
 
-### 3.2 `GET /teams`
+### GET /teams
 
-Kulübün takımları. Pasif (sezonu bitmiş) takımlar `active: false` ile dönebilir; Quadra Lab bunları atlar.
+Pasif (sezonu bitmiş) takımlar `active: false` ile dönebilir; Quadra Lab bunları atlar.
 
 ```json
 {
@@ -43,9 +54,9 @@ Kulübün takımları. Pasif (sezonu bitmiş) takımlar `active: false` ile dön
 }
 ```
 
-### 3.3 `GET /teams/{teamId}/athletes`
+### GET /teams/{teamId}/athletes
 
-Takımın **güncel** kadrosu. Kadrodan çıkan sporcu listede yer almaz; Quadra Lab onun takım üyeliğini kapatır, geçmiş sonuçlarını korur.
+Takımın güncel kadrosu. Kadrodan çıkan sporcu listede yer almaz; Quadra Lab onun takım üyeliğini kapatır, geçmiş sonuçlarını korur.
 
 ```json
 {
@@ -56,11 +67,11 @@ Takımın **güncel** kadrosu. Kadrodan çıkan sporcu listede yer almaz; Quadra
 }
 ```
 
-- `id` kalıcı olmalı: sporcu takım değiştirse de aynı kalır. Quadra Lab sporcuyu yalnız bu kimlikle eşler; ad benzerliğiyle otomatik birleştirme yapmaz.
-- `quadra_consent`: velinin (18 yaş altı) veya sporcunun Quadra Lab'de ölçüm yapılmasına onay verip vermediği. `false` olan sporcu Quadra Lab'e aktarılmaz. KVKK açısından bu alan zorunludur.
-- Doğum tarihi yerine yalnız **doğum yılı** yeterlidir (yaş grubu karşılaştırması için). TC kimlik, adres, telefon ve fotoğraf gönderilmemelidir.
+- `id` kalıcı olmalı: sporcu takım değiştirse de aynı kalır. Quadra Lab sporcuyu yalnız bu kimlikle eşler, ad benzerliğiyle birleştirme yapmaz.
+- `quadra_consent`: velinin (18 yaş altı) veya sporcunun ölçüme onayı. `false` olan sporcu aktarılmaz. KVKK için bu alan zorunludur.
+- Doğum tarihi yerine yalnız doğum yılı yeterlidir. TC kimlik, adres, telefon ve fotoğraf gönderilmemelidir.
 
-### 3.4 `GET /coaches`
+### GET /coaches
 
 ```json
 {
@@ -70,7 +81,7 @@ Takımın **güncel** kadrosu. Kadrodan çıkan sporcu listede yer almaz; Quadra
 }
 ```
 
-### 3.5 (İsteğe bağlı) `GET /teams/{teamId}/attendance?date=YYYY-MM-DD`
+### GET /teams/{teamId}/attendance (isteğe bağlı)
 
 Test oturumu açılırken o günün yoklamasındaki sporcuları sıraya almak için. Yoksa Quadra Lab kadroyu kullanır.
 
@@ -78,7 +89,9 @@ Test oturumu açılırken o günün yoklamasındaki sporcuları sıraya almak i�
 { "date": "2026-12-20", "present": ["fo-athlete-951", "fo-athlete-952"] }
 ```
 
-## 4. Hata biçimi
+## Hata biçimi
+
+Gövde: `{ "error": "kısa_kod", "message": "Açıklama" }`
 
 | Kod | Anlamı |
 | --- | --- |
@@ -87,19 +100,83 @@ Test oturumu açılırken o günün yoklamasındaki sporcuları sıraya almak i�
 | 404 | Takım bulunamadı |
 | 429 | Hız sınırı; `Retry-After` saniye |
 
-Gövde: `{ "error": "kısa_kod", "message": "Açıklama" }`
+## Quadra Lab tarafında hazır olanlar
 
-## 5. Quadra Lab tarafında hazır olanlar
+| Uç nokta | Ne yapar |
+| --- | --- |
+| `PUT /v1/integrations/futbolokulu/source` | Yönetici kulüp anahtarını girer; `GET /club` ile doğrulanır |
+| `POST /v1/integrations/futbolokulu/sync` | Takımları, sporcuları ve antrenör yetkilerini çeker; oluşturulan, güncellenen, kadrodan çıkan, onayı olmayan ve davet bekleyen sayılarını döner |
+| `GET /v1/integrations/futbolokulu/status` | Son çekimin zamanı ve özeti |
+| `GET /v1/integrations/futbolokulu/results?cursor=` | Sonuçların FutbolOkulu’na aktarımı (spesifikasyon bölüm 6) |
 
-- `PUT /v1/integrations/futbolokulu/source` — yönetici kulüp anahtarını girer; `GET /club` ile doğrulanır.
-- `POST /v1/integrations/futbolokulu/sync` — takımlar, sporcular ve antrenör yetkileri çekilir; özet döner (oluşturulan, güncellenen, kadrodan çıkan, onayı olmayan, davet bekleyen antrenörler).
-- `GET /v1/integrations/futbolokulu/status` — son çekimin zamanı ve özeti.
-- Sonuçların FutbolOkulu'na aktarımı: `GET /v1/integrations/futbolokulu/results?cursor=` (spesifikasyon bölüm 6).
-- Sahte bir FutbolOkulu sunucusuyla uçtan uca test: `backend/tests/test_futbolokulu_sync.py`.
+Sahte bir FutbolOkulu sunucusuyla uçtan uca test repoda hazır: `backend/tests/test_futbolokulu_sync.py`.
 
-## 6. FutbolOkulu ekibine açık sorular
+## Sonuçların FutbolOkulu’na aktarımı
 
-1. Sporcu kimlikleri sezonlar arası kalıcı mı?
-2. Veli onayı FutbolOkulu'nda tutulabilir mi, yoksa Quadra Lab'de mi alınmalı?
-3. Bir antrenörün birden çok kulüpte görevi olabiliyor mu? (Quadra Lab'de e-posta tek kullanıcıya karşılık gelir.)
-4. Değişiklikleri itmek için webhook mümkün mü? (Şimdilik Quadra Lab günde bir ve elle tetiklenince çeker.)
+FutbolOkulu.org, eşleşmiş sporcuların test sonuçlarını Quadra Lab’deki tek bir uç noktadan, imleçle sayfa sayfa çeker. Quadra Lab sonuç göndermez; FutbolOkulu kendi zamanlamasıyla ister.
+
+### Bağlantı ve anahtar
+
+- Kulüp yöneticisi Quadra Lab’de bağlantıyı onaylar ve tek seferlik gösterilen bir sonuç anahtarı (`qli_…`) alır. Bu anahtarı FutbolOkulu panelindeki kulüp ayarına girer.
+- FutbolOkulu her istekte `Authorization: Bearer <sonuç anahtarı>` başlığını gönderir. Anahtar tek kulübe bağlıdır; başka kulübün kadro, video veya sonuçlarına erişemez.
+- Yeni anahtar üretilince eskisi hemen geçersiz olur (`401`).
+- Quadra Lab taban adresi: `https://lab.quadrafutbol.com`.
+
+### GET /v1/integrations/futbolokulu/results?cursor=&limit=100
+
+Son imleçten bu yana değişen sonuçları döner. `limit` 1–500, varsayılan 100. İlk çekimde `cursor` boş gönderilir.
+
+```json
+{
+  "items": [
+    {
+      "schemaVersion": 1,
+      "externalResultId": "ql-result-001",
+      "revision": 2,
+      "status": "published",
+      "athleteExternalId": "fo-athlete-951",
+      "teamExternalId": "fo-team-83",
+      "testCode": "cmj",
+      "protocolVersion": 1,
+      "measuredAt": "2026-11-30T14:00:00Z",
+      "validAttempts": 2,
+      "metrics": [ { "code": "jump_height", "value": 28, "unit": "cm", "method": "flight_time" } ]
+    }
+  ],
+  "nextCursor": "djE6NDI",
+  "hasMore": false
+}
+```
+
+| Alan | Anlamı |
+| --- | --- |
+| `externalResultId` | Quadra Lab sonuç kimliği; düzeltmelerde değişmez |
+| `revision` | Her düzeltmede artar |
+| `status` | `published` geçerli sonuç; `revoked` iptal edildi veya yanlış sporcuya bağlanmıştı |
+| `athleteExternalId`, `teamExternalId` | FutbolOkulu kimlikleri; takım, ölçüm anındaki takımdır |
+| `testCode`, `protocolVersion` | Test ve protokol sürümü; karşılaştırma yalnız aynı protokolde yapılır |
+| `measuredAt` | Ölçüm zamanı (UTC) |
+| `validAttempts` | Sonucu oluşturan geçerli deneme sayısı |
+| `metrics` | Ölçülen değerler, birim ve yöntemle |
+
+### FutbolOkulu tarafında işleme kuralları
+
+1. Sonucu kaynak + `externalResultId` anahtarıyla ekler veya günceller; aynı sonuç iki kez yazılmaz.
+2. Elindeki revizyondan düşük veya eşit bir kayıt gelirse yok sayar.
+3. `status: "revoked"` gelen sonucu sporcunun profilinden kaldırır. Doğru sporcuya yeniden bağlanan sonuç, daha yüksek revizyonla doğru profile ayrıca gelir.
+4. Sayfadaki tüm kayıtları uyguladıktan sonra `nextCursor` değerini saklar; `hasMore` true ise hemen sonraki sayfayı ister.
+5. Önerilen sıklık: saatte bir ve kulüp panelinde elle “şimdi çek”.
+
+Sporcu, kadro çekiminde eşleşmeden önce ölçülmüşse sonuçları eşleştiği anda yeni aktarım kaydı olarak gelir. Yanıtta video veya video adresi bulunmaz; videolar Quadra Lab’de kalır.
+
+| Kod | Anlamı |
+| --- | --- |
+| 400 | Geçersiz imleç |
+| 401 | Anahtar yok, geçersiz veya yenilenmiş |
+
+## FutbolOkulu ekibine açık sorular
+
+- [ ] Sporcu kimlikleri sezonlar arası kalıcı mı?
+- [ ] Veli onayı FutbolOkulu’nda tutulabilir mi, yoksa Quadra Lab’de mi alınmalı?
+- [ ] Bir antrenörün birden çok kulüpte görevi olabiliyor mu? Quadra Lab’de bir e-posta tek kullanıcıya karşılık gelir.
+- [ ] Değişiklikleri itmek için webhook mümkün mü? Şimdilik Quadra Lab günde bir kez ve elle tetiklenince çeker.
