@@ -186,7 +186,7 @@ def run_scenario(db: Session, org: Organization, name: str, athlete_ext: str | N
         r = _latest_result(db, a)
         sess = db.get(TestSession, r.session_id)
         best = next(m["value"] for m in r.metrics if m["code"] == "jump_height") + 0.5
-        _attempt(db, org.id, sess, a.id, best, max(r.measured_at if r.measured_at.tzinfo else r.measured_at.replace(tzinfo=timezone.utc), datetime.now(timezone.utc)))
+        _attempt(db, org.id, sess, a.id, best, r.measured_at if r.measured_at.tzinfo else r.measured_at.replace(tzinfo=timezone.utc))
         db.flush()
         r = recompute_result(db, sess.id, a.id, system.id, "sandbox: correct")
     elif name == "revoke":
