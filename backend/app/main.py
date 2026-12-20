@@ -927,9 +927,14 @@ def connect_futbolokulu(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
     """Kulüp yöneticisi bağlantıyı yetkilendirir; tek seferlik gösterilen anahtar döner."""
     require_admin(c)
     tok = "qli_" + secrets.token_urlsafe(32)
-    conn = IntegrationConnection(organization_id=c.org_id, provider="futbolokulu",
-                                 token_hash=token_hash(tok), authorized_by=c.user.id)
-    db.add(conn)
+    # Kulüpte tek bağlantı: eşleşmeler ve kadro çekimi aynı bağlantıda kalır; yeni anahtar eskisini geçersiz kılar.
+    conn = _fo_conn(db, c)
+    if conn is None:
+        conn = IntegrationConnection(organization_id=c.org_id, provider="futbolokulu",
+                                     token_hash=token_hash(tok), authorized_by=c.user.id)
+        db.add(conn)
+    else:
+        conn.token_hash, conn.authorized_by = token_hash(tok), c.user.id
     db.commit()
     return {"connection_id": conn.id, "token": tok}
 

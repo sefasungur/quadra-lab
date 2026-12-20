@@ -95,3 +95,19 @@ def test_sync_teams_athletes_and_coach_scope(env):
     assert len(rows) == 3 and rows["Ada"]["team_name"] == "U15" and rows["Ece"]["jersey_number"] == 10
     st = client.get("/v1/integrations/futbolokulu/status", headers=admin).json()
     assert st["connected"] and st["last_sync"]["athletes_updated"] == 1
+
+
+def test_results_key_uses_same_connection_as_roster_sync(env):
+    """Sonuç anahtarı kadro çekimiyle aynı bağlantıda: çekimde oluşan eşleşmeler sonuç aktarımında kullanılır."""
+    client, h = env
+    admin = h["fo-admin@t"]
+    tok = client.post("/v1/integrations/futbolokulu/connect", headers=admin).json()["token"]
+    fo = {"Authorization": f"Bearer {tok}"}
+    r = client.get("/v1/integrations/futbolokulu/results", headers=fo)
+    assert r.status_code == 200 and set(r.json()) == {"items", "nextCursor", "hasMore"}
+    # anahtar üretmek kadro çekimini bozmaz
+    assert client.post("/v1/integrations/futbolokulu/sync", headers=admin).status_code == 200
+    # yeni anahtar eskisini geçersiz kılar
+    tok2 = client.post("/v1/integrations/futbolokulu/connect", headers=admin).json()["token"]
+    assert client.get("/v1/integrations/futbolokulu/results", headers=fo).status_code == 401
+    assert client.get("/v1/integrations/futbolokulu/results", headers={"Authorization": f"Bearer {tok2}"}).status_code == 200
