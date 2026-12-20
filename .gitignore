@@ -1,0 +1,10 @@
+node_modules/
+mobile/dist-web/
+mobile/.expo/
+mobile/android/
+mobile/ios/
+backend/data/
+backend/models/*.task
+__pycache__/
+.venv/
+.pytest_cache/

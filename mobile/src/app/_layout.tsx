@@ -1,0 +1,49 @@
+import { Stack, useRouter, useSegments } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import React, { useEffect } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { Loading } from '../components/ui';
+import { AppProvider, useApp } from '../lib/app-state';
+import { C } from '../lib/theme';
+
+function Gate() {
+  const { ready, me } = useApp();
+  const segments = useSegments();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!ready) return;
+    const onLogin = segments[0] === 'login';
+    if (!me && !onLogin) router.replace('/login');
+    if (me && onLogin) router.replace('/');
+  }, [ready, me, segments, router]);
+
+  if (!ready) return <Loading />;
+  return (
+    <Stack
+      screenOptions={{
+        headerStyle: { backgroundColor: C.bg },
+        headerTintColor: C.text,
+        headerTitleStyle: { fontWeight: '700' },
+        headerShadowVisible: false,
+        contentStyle: { backgroundColor: C.bg },
+      }}
+    >
+      <Stack.Screen name="login" options={{ headerShown: false }} />
+      <Stack.Screen name="index" options={{ title: 'Quadra Lab' }} />
+      <Stack.Screen name="session/[id]/capture" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
+    </Stack>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <AppProvider>
+        <StatusBar style="light" />
+        <Gate />
+      </AppProvider>
+    </SafeAreaProvider>
+  );
+}

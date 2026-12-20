@@ -1,0 +1,716 @@
+"""Quadra Lab API (pilot)."""
+from __future__ import annotations
+
+import base64
+from contextlib import asynccontextmanager
+import hashlib
+import os
+import secrets
+import shutil
+import statistics
+import tempfile
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select, func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from .db import get_db, init_db, VIDEO_DIR, SessionLocal
+from .models import (Organization, User, Membership, ApiToken, Team, Athlete, TeamMembership,
+                     TestDefinition, ProtocolVersion, TestSession, SessionParticipant, Attempt,
+                     TestResult, ResultRevision, ResultChange, IntegrationConnection, TeamMapping,
+                     AthleteMapping)
+from .services import (check_password, issue_token, token_hash, recompute_result,
+                       seed_reference_data, utcnow)
+from . import worker
+
+MAX_UPLOAD_BYTES = int(os.environ.get("QL_MAX_UPLOAD_MB", "200")) * 1024 * 1024
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    init_db()
+    db = SessionLocal()
+    try:
+        seed_reference_data(db)
+    finally:
+        db.close()
+    if os.environ.get("QL_INLINE_WORKER", "1") == "1":
+        worker.start_inline_worker()
+    yield
+
+
+app = FastAPI(title="Quadra Lab API", version="0.1.0", lifespan=lifespan)
+
+
+# ================================================================ kimlik ve yetki
+
+@dataclass
+class Ctx:
+    user: User
+    org_id: str
+    role: str
+    team_ids: list
+
+    def can_team(self, team_id: str) -> bool:
+        return self.role == "admin" or not self.team_ids or team_id in self.team_ids
+
+
+def ctx(authorization: str = Header(default=""), x_org_id: Optional[str] = Header(default=None),
+        db: Session = Depends(get_db)) -> Ctx:
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(401, "token gerekli")
+    tok = db.get(ApiToken, token_hash(authorization[7:]))
+    if not tok:
+        raise HTTPException(401, "geçersiz token")
+    user = db.get(User, tok.user_id)
+    ms = user.memberships
+    if x_org_id:
+        ms = [m for m in ms if m.organization_id == x_org_id]
+    if not ms:
+        raise HTTPException(403, "kulüp üyeliği yok")
+    m = ms[0]
+    return Ctx(user=user, org_id=m.organization_id, role=m.role, team_ids=m.team_ids or [])
+
+
+def require_admin(c: Ctx):
+    if c.role != "admin":
+        raise HTTPException(403, "kulüp yöneticisi yetkisi gerekli")
+
+
+def _get_org_obj(db: Session, model, obj_id, c: Ctx):
+    obj = db.get(model, obj_id)
+    # Başka kulübün kaydı "yok" gibi davranır (varlığı sızdırılmaz)
+    if obj is None or getattr(obj, "organization_id", None) != c.org_id:
+        raise HTTPException(404, "bulunamadı")
+    return obj
+
+
+def _team(db, team_id, c: Ctx) -> Team:
+    t = _get_org_obj(db, Team, team_id, c)
+    if not c.can_team(t.id):
+        raise HTTPException(403, "bu takım için yetki yok")
+    return t
+
+
+def _session(db, session_id, c: Ctx) -> TestSession:
+    s = _get_org_obj(db, TestSession, session_id, c)
+    if not c.can_team(s.team_id):
+        raise HTTPException(403, "bu takım için yetki yok")
+    return s
+
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+@app.post("/v1/auth/login")
+def login(body: LoginIn, db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.email == body.email.lower().strip()))
+    if not user or not check_password(body.password, user.password_hash):
+        raise HTTPException(401, "e-posta veya şifre hatalı")
+    tok = issue_token(db, user)
+    db.commit()
+    return {"token": tok, "user": {"id": user.id, "name": user.name}}
+
+
+@app.get("/v1/me")
+def me(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    org = db.get(Organization, c.org_id)
+    return {"id": c.user.id, "name": c.user.name, "role": c.role,
+            "organization": {"id": org.id, "name": org.name}}
+
+
+# ================================================================ takım ve sporcu
+
+def _athlete_out(a: Athlete) -> dict:
+    return {"id": a.id, "first_name": a.first_name, "last_name": a.last_name,
+            "name": f"{a.first_name} {a.last_name}", "birth_year": a.birth_year,
+            "jersey_number": a.jersey_number}
+
+
+def _roster(db, team_id) -> list[Athlete]:
+    today = date.today()
+    return list(db.scalars(
+        select(Athlete).join(TeamMembership, TeamMembership.athlete_id == Athlete.id)
+        .where(TeamMembership.team_id == team_id, TeamMembership.start_date <= today,
+               (TeamMembership.end_date.is_(None)) | (TeamMembership.end_date >= today))
+        .order_by(Athlete.jersey_number, Athlete.last_name)))
+
+
+class TeamIn(BaseModel):
+    name: str
+    age_group: Optional[str] = None
+
+
+@app.get("/v1/teams")
+def list_teams(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    teams = db.scalars(select(Team).where(Team.organization_id == c.org_id).order_by(Team.name))
+    return [{"id": t.id, "name": t.name, "age_group": t.age_group,
+             "athlete_count": len(_roster(db, t.id))} for t in teams if c.can_team(t.id)]
+
+
+@app.post("/v1/teams", status_code=201)
+def create_team(body: TeamIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    require_admin(c)
+    t = Team(organization_id=c.org_id, name=body.name, age_group=body.age_group)
+    db.add(t)
+    db.commit()
+    return {"id": t.id, "name": t.name, "age_group": t.age_group}
+
+
+@app.get("/v1/teams/{team_id}/athletes")
+def team_athletes(team_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    _team(db, team_id, c)
+    return [_athlete_out(a) for a in _roster(db, team_id)]
+
+
+class AthleteIn(BaseModel):
+    first_name: str
+    last_name: str
+    birth_year: Optional[int] = None
+    jersey_number: Optional[int] = None
+    team_id: Optional[str] = None
+
+
+@app.post("/v1/athletes", status_code=201)
+def create_athlete(body: AthleteIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    if body.team_id:
+        _team(db, body.team_id, c)
+    elif c.role != "admin":
+        raise HTTPException(400, "team_id gerekli")
+    a = Athlete(organization_id=c.org_id, first_name=body.first_name, last_name=body.last_name,
+                birth_year=body.birth_year, jersey_number=body.jersey_number)
+    db.add(a)
+    db.flush()
+    if body.team_id:
+        db.add(TeamMembership(team_id=body.team_id, athlete_id=a.id, start_date=date.today()))
+    db.commit()
+    return _athlete_out(a)
+
+
+class MoveIn(BaseModel):
+    team_id: str
+
+
+@app.post("/v1/athletes/{athlete_id}/move-team")
+def move_athlete(athlete_id: str, body: MoveIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    require_admin(c)
+    a = _get_org_obj(db, Athlete, athlete_id, c)
+    _team(db, body.team_id, c)
+    today = date.today()
+    for tm in db.scalars(select(TeamMembership).where(TeamMembership.athlete_id == a.id,
+                                                      TeamMembership.end_date.is_(None))):
+        tm.end_date = today
+    db.add(TeamMembership(team_id=body.team_id, athlete_id=a.id, start_date=today))
+    db.commit()
+    return {"ok": True}
+
+
+# ================================================================ test kataloğu
+
+@app.get("/v1/tests")
+def list_tests(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    out = []
+    for td in db.scalars(select(TestDefinition)):
+        pv = db.scalar(select(ProtocolVersion).where(ProtocolVersion.test_code == td.code)
+                       .order_by(ProtocolVersion.version.desc()))
+        out.append({"code": td.code, "name": td.name, "metrics": td.metrics,
+                    "interpretation": td.interpretation,
+                    "protocol": {"id": pv.id, "version": pv.version, **pv.config}})
+    return out
+
+
+# ================================================================ oturumlar
+
+class SessionIn(BaseModel):
+    team_id: str
+    test_code: str = "cmj"
+    athlete_ids: Optional[list[str]] = None
+    session_date: Optional[date] = None
+
+
+def _attempt_out(a: Attempt) -> dict:
+    return {"id": a.id, "session_id": a.session_id, "athlete_id": a.athlete_id, "status": a.status,
+            "metrics": a.metrics, "quality": a.quality, "reason_code": a.reason_code,
+            "source": a.source, "algorithm_version": a.algorithm_version,
+            "captured_at": a.captured_at.isoformat() if a.captured_at else None,
+            "has_video": bool(a.video_path)}
+
+
+def _result_out(r: TestResult) -> dict:
+    return {"id": r.id, "athlete_id": r.athlete_id, "team_id": r.team_id, "session_id": r.session_id,
+            "test_code": r.protocol.test_code, "protocol_version": r.protocol.version,
+            "measured_at": r.measured_at.isoformat(), "valid_attempts": r.valid_attempts,
+            "metrics": r.metrics, "status": r.status, "revision": r.revision}
+
+
+def _session_out(db, s: TestSession) -> dict:
+    attempts = list(db.scalars(select(Attempt).where(Attempt.session_id == s.id)
+                               .order_by(Attempt.captured_at)))
+    results = {r.athlete_id: r for r in db.scalars(select(TestResult).where(TestResult.session_id == s.id))}
+    required = s.protocol.config["rules"]["required_valid_attempts"]
+    parts = []
+    for p in s.participants:
+        pa = [a for a in attempts if a.athlete_id == p.athlete_id]
+        r = results.get(p.athlete_id)
+        parts.append({
+            "athlete": _athlete_out(p.athlete), "position": p.position, "status": p.status,
+            "valid_attempts": sum(a.status == "valid" for a in pa),
+            "required_valid_attempts": required,
+            "attempts": [_attempt_out(a) for a in pa],
+            "result": _result_out(r) if r else None,
+        })
+    return {"id": s.id, "team_id": s.team_id, "session_date": s.session_date.isoformat(),
+            "status": s.status, "test_code": s.protocol.test_code,
+            "protocol": {"id": s.protocol.id, "version": s.protocol.version, **s.protocol.config},
+            "participants": parts}
+
+
+@app.post("/v1/sessions", status_code=201)
+def create_session(body: SessionIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    team = _team(db, body.team_id, c)
+    pv = db.scalar(select(ProtocolVersion).where(ProtocolVersion.test_code == body.test_code)
+                   .order_by(ProtocolVersion.version.desc()))
+    if not pv:
+        raise HTTPException(400, "bilinmeyen test")
+    roster = _roster(db, team.id)
+    if body.athlete_ids is not None:
+        by_id = {a.id: a for a in roster}
+        missing = [i for i in body.athlete_ids if i not in by_id]
+        if missing:
+            raise HTTPException(400, f"takımda olmayan sporcu: {missing}")
+        athletes = [by_id[i] for i in body.athlete_ids]
+    else:
+        athletes = roster
+    s = TestSession(organization_id=c.org_id, team_id=team.id, coach_id=c.user.id, protocol_id=pv.id,
+                    session_date=body.session_date or date.today())
+    for i, a in enumerate(athletes):
+        s.participants.append(SessionParticipant(athlete_id=a.id, position=i))
+    db.add(s)
+    db.commit()
+    return _session_out(db, s)
+
+
+@app.get("/v1/sessions")
+def list_sessions(team_id: Optional[str] = None, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    q = select(TestSession).where(TestSession.organization_id == c.org_id)
+    if team_id:
+        q = q.where(TestSession.team_id == team_id)
+    out = []
+    for s in db.scalars(q.order_by(TestSession.created_at.desc()).limit(50)):
+        if c.can_team(s.team_id):
+            out.append({"id": s.id, "team_id": s.team_id, "session_date": s.session_date.isoformat(),
+                        "status": s.status, "test_code": s.protocol.test_code,
+                        "participants": len(s.participants)})
+    return out
+
+
+@app.get("/v1/sessions/{session_id}")
+def get_session(session_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    return _session_out(db, _session(db, session_id, c))
+
+
+class ParticipantAction(BaseModel):
+    action: str  # skip | unskip | move
+    position: Optional[int] = None
+
+
+@app.post("/v1/sessions/{session_id}/participants/{athlete_id}")
+def participant_action(session_id: str, athlete_id: str, body: ParticipantAction,
+                       c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    s = _session(db, session_id, c)
+    parts = list(s.participants)
+    p = next((x for x in parts if x.athlete_id == athlete_id), None)
+    if not p:
+        raise HTTPException(404, "katılımcı yok")
+    if body.action == "skip":
+        p.status = "skipped"
+    elif body.action == "unskip":
+        p.status = "pending"
+        recompute_result(db, s.id, athlete_id, c.user.id, "unskip")
+    elif body.action == "move" and body.position is not None:
+        parts.remove(p)
+        parts.insert(max(0, min(body.position, len(parts))), p)
+        for i, x in enumerate(parts):
+            x.position = i
+    else:
+        raise HTTPException(400, "geçersiz işlem")
+    db.commit()
+    return _session_out(db, s)
+
+
+@app.post("/v1/sessions/{session_id}/participants")
+def add_participant(session_id: str, athlete_id: str = Query(...),
+                    c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    s = _session(db, session_id, c)
+    _get_org_obj(db, Athlete, athlete_id, c)
+    if not any(p.athlete_id == athlete_id for p in s.participants):
+        s.participants.append(SessionParticipant(athlete_id=athlete_id, position=len(s.participants)))
+        db.commit()
+    return _session_out(db, s)
+
+
+@app.get("/v1/sessions/{session_id}/summary")
+def session_summary(session_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    s = _session(db, session_id, c)
+    full = _session_out(db, s)
+    completed, missing, review = [], [], []
+    for p in full["participants"]:
+        row = {"athlete": p["athlete"], "status": p["status"], "valid_attempts": p["valid_attempts"],
+               "result": p["result"]}
+        if any(a["status"] == "review_required" for a in p["attempts"]):
+            review.append(row)
+        if p["result"] and p["result"]["status"] == "published":
+            completed.append(row)
+        else:
+            missing.append(row)
+    return {"session_id": s.id, "completed": completed, "missing": missing, "review_required": review}
+
+
+@app.post("/v1/sessions/{session_id}/close")
+def close_session(session_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    s = _session(db, session_id, c)
+    s.status = "closed"
+    db.commit()
+    return session_summary(session_id, c, db)
+
+
+# ================================================================ denemeler
+
+class AttemptIn(BaseModel):
+    id: str = Field(min_length=8, max_length=64)
+    session_id: str
+    athlete_id: str
+    captured_at: Optional[datetime] = None
+    side: Optional[str] = None
+    device: Optional[dict] = None
+
+
+@app.post("/v1/attempts")
+def create_attempt(body: AttemptIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """İdempotent: aynı kimlikle tekrar çağrı mevcut denemeyi döndürür."""
+    s = _session(db, body.session_id, c)
+    existing = db.get(Attempt, body.id)
+    if existing:
+        if existing.organization_id != c.org_id:
+            raise HTTPException(409, "deneme kimliği kullanımda")
+        if existing.session_id != s.id:
+            raise HTTPException(409, "deneme başka oturuma ait")
+        return _attempt_out(existing)
+    if not any(p.athlete_id == body.athlete_id for p in s.participants):
+        raise HTTPException(400, "sporcu bu oturumda değil")
+    if s.status != "open":
+        raise HTTPException(409, "oturum kapalı")
+    a = Attempt(id=body.id, organization_id=c.org_id, session_id=s.id, athlete_id=body.athlete_id,
+                protocol_id=s.protocol_id, side=body.side, device=body.device,
+                captured_at=body.captured_at or utcnow(), status="uploading")
+    db.add(a)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        a = db.get(Attempt, body.id)
+    return _attempt_out(a)
+
+
+@app.put("/v1/attempts/{attempt_id}/video")
+def upload_video(attempt_id: str, file: UploadFile = File(...), c: Ctx = Depends(ctx),
+                 db: Session = Depends(get_db)):
+    a = _get_org_obj(db, Attempt, attempt_id, c)
+    _session(db, a.session_id, c)
+    # Dosyayı geçici yere yaz + özet
+    org_dir = VIDEO_DIR / c.org_id
+    org_dir.mkdir(parents=True, exist_ok=True)
+    h = hashlib.sha256()
+    size = 0
+    fd, tmp = tempfile.mkstemp(dir=org_dir, suffix=".part")
+    with os.fdopen(fd, "wb") as out:
+        while chunk := file.file.read(1024 * 1024):
+            size += len(chunk)
+            if size > MAX_UPLOAD_BYTES:
+                out.close()
+                os.unlink(tmp)
+                raise HTTPException(413, "video çok büyük")
+            h.update(chunk)
+            out.write(chunk)
+    sha = h.hexdigest()
+
+    if a.video_sha256 == sha and a.status != "uploading":
+        # Aynı klip yeniden yüklendi (bağlantı koptu vb.): yeni iş açma
+        os.unlink(tmp)
+        return _attempt_out(a)
+    if a.video_sha256 and a.status in ("valid", "retake_required", "review_required"):
+        os.unlink(tmp)
+        raise HTTPException(409, "bu denemenin videosu zaten analiz edildi; yeni çekim için yeni deneme kimliği kullanın")
+
+    ext = Path(file.filename or "clip.mp4").suffix.lower() or ".mp4"
+    if ext not in (".mp4", ".mov", ".m4v", ".3gp"):
+        ext = ".mp4"
+    final = org_dir / f"{a.id}{ext}"
+    shutil.move(tmp, final)
+    a.video_path = str(final)
+    a.video_sha256 = sha
+    a.status = "analyzing"
+    db.commit()
+    worker.enqueue(a.id)
+    return _attempt_out(a)
+
+
+@app.get("/v1/attempts/{attempt_id}")
+def get_attempt(attempt_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    a = _get_org_obj(db, Attempt, attempt_id, c)
+    _session(db, a.session_id, c)
+    return _attempt_out(a)
+
+
+@app.get("/v1/attempts/{attempt_id}/video")
+def get_attempt_video(attempt_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    a = _get_org_obj(db, Attempt, attempt_id, c)
+    _session(db, a.session_id, c)
+    if not a.video_path or not Path(a.video_path).exists():
+        raise HTTPException(404, "video yok")
+    return FileResponse(a.video_path)
+
+
+class ReassignIn(BaseModel):
+    athlete_id: str
+
+
+@app.post("/v1/attempts/{attempt_id}/reassign")
+def reassign_attempt(attempt_id: str, body: ReassignIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Yanlış sporcuya bağlanan denemeyi düzelt. Eski sporcunun sonucu yeterli deneme kalmazsa
+    geri çekilir (revoked), yeni sporcunun sonucu oluşturulur/güncellenir."""
+    a = _get_org_obj(db, Attempt, attempt_id, c)
+    s = _session(db, a.session_id, c)
+    _get_org_obj(db, Athlete, body.athlete_id, c)
+    if a.athlete_id == body.athlete_id:
+        return _attempt_out(a)
+    if not any(p.athlete_id == body.athlete_id for p in s.participants):
+        s.participants.append(SessionParticipant(athlete_id=body.athlete_id, position=len(s.participants)))
+        db.flush()
+    old = a.athlete_id
+    a.athlete_id = body.athlete_id
+    db.flush()
+    recompute_result(db, s.id, old, c.user.id, f"attempt {a.id} moved to another athlete")
+    recompute_result(db, s.id, body.athlete_id, c.user.id, f"attempt {a.id} moved from another athlete")
+    db.commit()
+    return _attempt_out(a)
+
+
+class ReviewIn(BaseModel):
+    decision: str  # accept_manual | invalidate | reanalyze
+    flight_time_ms: Optional[float] = None
+    note: Optional[str] = None
+
+
+@app.post("/v1/attempts/{attempt_id}/review")
+def review_attempt(attempt_id: str, body: ReviewIn, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    from .analysis.cmj import jump_height_cm
+    a = _get_org_obj(db, Attempt, attempt_id, c)
+    s = _session(db, a.session_id, c)
+    if body.decision == "accept_manual":
+        if not body.flight_time_ms or not (100 <= body.flight_time_ms <= 1000):
+            raise HTTPException(400, "flight_time_ms 100–1000 arasında olmalı")
+        a.status = "valid"
+        a.source = "manual"
+        a.metrics = {"flight_time_ms": round(body.flight_time_ms, 1),
+                     "jump_height_cm": round(jump_height_cm(body.flight_time_ms), 1)}
+        a.reason_code = None
+    elif body.decision == "invalidate":
+        a.status = "retake_required"
+        a.reason_code = "coach_invalidated"
+    elif body.decision == "reanalyze":
+        if not a.video_path:
+            raise HTTPException(400, "video yok")
+        a.status = "analyzing"
+        db.commit()
+        worker.enqueue(a.id)
+        return _attempt_out(a)
+    else:
+        raise HTTPException(400, "geçersiz karar")
+    recompute_result(db, s.id, a.athlete_id, c.user.id, f"review:{body.decision}" + (f" {body.note}" if body.note else ""))
+    db.commit()
+    return _attempt_out(a)
+
+
+# ================================================================ sonuçlar ve karşılaştırma
+
+@app.get("/v1/athletes/{athlete_id}/results")
+def athlete_results(athlete_id: str, test_code: str = "cmj", c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    a = _get_org_obj(db, Athlete, athlete_id, c)
+    rows = db.scalars(select(TestResult).join(ProtocolVersion)
+                      .where(TestResult.athlete_id == a.id, TestResult.status == "published",
+                             ProtocolVersion.test_code == test_code)
+                      .order_by(TestResult.measured_at))
+    return {"athlete": _athlete_out(a), "test_code": test_code, "results": [_result_out(r) for r in rows]}
+
+
+@app.get("/v1/results/{result_id}/history")
+def result_history(result_id: str, c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    r = _get_org_obj(db, TestResult, result_id, c)
+    revs = db.scalars(select(ResultRevision).where(ResultRevision.result_id == r.id).order_by(ResultRevision.revision))
+    return [{"revision": v.revision, "changed_by": v.changed_by, "changed_at": v.changed_at.isoformat(),
+             "reason": v.reason, "old": v.old_value, "new": v.new_value} for v in revs]
+
+
+@app.get("/v1/teams/{team_id}/summary")
+def team_summary(team_id: str, test_code: str = "cmj", since: Optional[date] = None, until: Optional[date] = None,
+                 c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Takım medyanı: her sporcunun dönemdeki son sonucu. Ölçüm dönemi ve örneklem gösterilir."""
+    _team(db, team_id, c)
+    q = (select(TestResult).join(ProtocolVersion)
+         .where(TestResult.team_id == team_id, TestResult.status == "published",
+                ProtocolVersion.test_code == test_code))
+    if since:
+        q = q.where(TestResult.measured_at >= datetime.combine(since, datetime.min.time(), timezone.utc))
+    if until:
+        q = q.where(TestResult.measured_at <= datetime.combine(until, datetime.max.time(), timezone.utc))
+    latest: dict[str, TestResult] = {}
+    for r in db.scalars(q.order_by(TestResult.measured_at)):
+        latest[(r.athlete_id, r.protocol_id)] = r
+    by_protocol: dict[int, list[TestResult]] = {}
+    for (_, pid), r in latest.items():
+        by_protocol.setdefault(pid, []).append(r)
+    out = []
+    for pid, rs in by_protocol.items():
+        vals = [next(m["value"] for m in r.metrics if m["code"] == "jump_height") for r in rs]
+        dates = [r.measured_at for r in rs]
+        out.append({
+            "protocol_version": rs[0].protocol.version, "metric": "jump_height", "unit": "cm",
+            "median": round(statistics.median(vals), 1), "n": len(vals),
+            "period": {"from": min(dates).date().isoformat(), "to": max(dates).date().isoformat()},
+            # isimli liste yalnız antrenör/yönetici için (bu uç nokta zaten yetkili)
+            "athletes": [{"athlete_id": r.athlete_id, "value": v, "measured_at": r.measured_at.isoformat()}
+                         for r, v in zip(rs, vals)],
+        })
+    return {"team_id": team_id, "test_code": test_code, "groups": out}
+
+
+# ================================================================ FutbolOkulu entegrasyonu
+
+def integration_conn(authorization: str = Header(default=""), db: Session = Depends(get_db)) -> IntegrationConnection:
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(401, "token gerekli")
+    conn = db.scalar(select(IntegrationConnection).where(
+        IntegrationConnection.token_hash == token_hash(authorization[7:]),
+        IntegrationConnection.provider == "futbolokulu", IntegrationConnection.status == "active"))
+    if not conn:
+        raise HTTPException(401, "geçersiz bağlantı")
+    return conn
+
+
+@app.post("/v1/integrations/futbolokulu/connect", status_code=201)
+def connect_futbolokulu(c: Ctx = Depends(ctx), db: Session = Depends(get_db)):
+    """Kulüp yöneticisi bağlantıyı yetkilendirir; tek seferlik gösterilen anahtar döner."""
+    require_admin(c)
+    tok = "qli_" + secrets.token_urlsafe(32)
+    conn = IntegrationConnection(organization_id=c.org_id, provider="futbolokulu",
+                                 token_hash=token_hash(tok), authorized_by=c.user.id)
+    db.add(conn)
+    db.commit()
+    return {"connection_id": conn.id, "token": tok}
+
+
+class MappingItem(BaseModel):
+    type: str  # team | athlete
+    quadraId: str
+    externalId: str
+
+
+class MappingsIn(BaseModel):
+    mappings: list[MappingItem]
+
+
+@app.put("/v1/integrations/futbolokulu/mappings")
+def put_mappings(body: MappingsIn, conn: IntegrationConnection = Depends(integration_conn),
+                 db: Session = Depends(get_db)):
+    errors = []
+    newly_mapped_athletes = []
+    for i, m in enumerate(body.mappings):
+        model, mmodel, fk = ((Team, TeamMapping, "team_id") if m.type == "team"
+                             else (Athlete, AthleteMapping, "athlete_id") if m.type == "athlete" else (None, None, None))
+        if model is None:
+            errors.append({"index": i, "error": "invalid_type"}); continue
+        obj = db.get(model, m.quadraId)
+        if obj is None or obj.organization_id != conn.organization_id:
+            errors.append({"index": i, "error": "not_found_in_club"}); continue
+        by_ext = db.scalar(select(mmodel).where(mmodel.connection_id == conn.id, mmodel.external_id == m.externalId))
+        by_int = db.scalar(select(mmodel).where(mmodel.connection_id == conn.id, getattr(mmodel, fk) == m.quadraId))
+        if by_ext and getattr(by_ext, fk) != m.quadraId:
+            errors.append({"index": i, "error": "external_id_already_mapped"}); continue
+        if by_int and by_int.external_id != m.externalId:
+            errors.append({"index": i, "error": "quadra_id_already_mapped"}); continue
+        if not by_ext:
+            db.add(mmodel(connection_id=conn.id, external_id=m.externalId, **{fk: m.quadraId}))
+            if m.type == "athlete":
+                newly_mapped_athletes.append(m.quadraId)
+    if errors:
+        db.rollback()
+        raise HTTPException(422, {"errors": errors})
+    db.flush()
+    # Geçmişte ölçülüp sonradan eşlenen sonuçlar yeni aktarım kaydı olarak görünür
+    for aid in newly_mapped_athletes:
+        for r in db.scalars(select(TestResult).where(TestResult.athlete_id == aid)):
+            db.add(ResultChange(organization_id=conn.organization_id, result_id=r.id, connection_id=conn.id))
+    db.commit()
+    return {"ok": True, "count": len(body.mappings)}
+
+
+def _enc_cursor(seq: int) -> str:
+    return base64.urlsafe_b64encode(f"v1:{seq}".encode()).decode().rstrip("=")
+
+
+def _dec_cursor(cur: Optional[str]) -> int:
+    if not cur:
+        return 0
+    try:
+        raw = base64.urlsafe_b64decode(cur + "=" * (-len(cur) % 4)).decode()
+        v, seq = raw.split(":")
+        assert v == "v1"
+        return int(seq)
+    except Exception:
+        raise HTTPException(400, "geçersiz cursor")
+
+
+@app.get("/v1/integrations/futbolokulu/results")
+def integration_results(cursor: Optional[str] = None, limit: int = Query(100, ge=1, le=500),
+                        conn: IntegrationConnection = Depends(integration_conn), db: Session = Depends(get_db)):
+    after = _dec_cursor(cursor)
+    amap = {m.athlete_id: m.external_id for m in db.scalars(select(AthleteMapping).where(AthleteMapping.connection_id == conn.id))}
+    tmap = {m.team_id: m.external_id for m in db.scalars(select(TeamMapping).where(TeamMapping.connection_id == conn.id))}
+    q = (select(ResultChange).where(ResultChange.organization_id == conn.organization_id, ResultChange.seq > after,
+                                    (ResultChange.connection_id.is_(None)) | (ResultChange.connection_id == conn.id))
+         .order_by(ResultChange.seq).limit(limit + 1))
+    changes = list(db.scalars(q))
+    has_more = len(changes) > limit
+    changes = changes[:limit]
+    items, seen = [], set()
+    for ch in changes:
+        r = db.get(TestResult, ch.result_id)
+        if r.athlete_id not in amap or r.id in seen:
+            continue  # eşlenmemiş sporcu: eşlendiğinde yeni kayıt olarak gelir
+        seen.add(r.id)
+        items.append({
+            "schemaVersion": 1, "externalResultId": r.id, "revision": r.revision, "status": r.status,
+            "athleteExternalId": amap[r.athlete_id], "teamExternalId": tmap.get(r.team_id),
+            "testCode": r.protocol.test_code, "protocolVersion": r.protocol.version,
+            "measuredAt": r.measured_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "validAttempts": r.valid_attempts,
+            "metrics": [m for m in r.metrics if m["code"] == "jump_height"],
+        })
+    # aynı sayfada aynı sonuç birden çok değiştiyse en güncel hali tek kayıt olarak verilir
+    next_seq = changes[-1].seq if changes else after
+    return {"items": items, "nextCursor": _enc_cursor(next_seq), "hasMore": has_more}
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}

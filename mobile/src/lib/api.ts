@@ -1,0 +1,93 @@
+import type {
+  Athlete, Attempt, Me, Result, SessionListItem, Team, TeamSummary, TestSession,
+} from './types';
+import { createMockApi } from './mock';
+
+export interface Api {
+  login(email: string, password: string): Promise<{ token: string }>;
+  me(): Promise<Me>;
+  teams(): Promise<Team[]>;
+  createTeam(name: string, ageGroup?: string): Promise<Team>;
+  teamAthletes(teamId: string): Promise<Athlete[]>;
+  createAthlete(a: { first_name: string; last_name: string; birth_year?: number; jersey_number?: number; team_id: string }): Promise<Athlete>;
+  sessions(teamId?: string): Promise<SessionListItem[]>;
+  createSession(teamId: string, athleteIds?: string[]): Promise<TestSession>;
+  session(id: string): Promise<TestSession>;
+  participantAction(sessionId: string, athleteId: string, action: 'skip' | 'unskip' | 'move', position?: number): Promise<TestSession>;
+  closeSession(id: string): Promise<any>;
+  sessionSummary(id: string): Promise<{ completed: any[]; missing: any[]; review_required: any[] }>;
+  createAttempt(a: { id: string; session_id: string; athlete_id: string; captured_at: string; device?: any }): Promise<Attempt>;
+  uploadVideo(attemptId: string, uri: string): Promise<Attempt>;
+  attempt(id: string): Promise<Attempt>;
+  reassign(attemptId: string, athleteId: string): Promise<Attempt>;
+  review(attemptId: string, decision: 'accept_manual' | 'invalidate' | 'reanalyze', flightTimeMs?: number): Promise<Attempt>;
+  athleteResults(athleteId: string): Promise<{ athlete: Athlete; results: Result[] }>;
+  teamSummary(teamId: string): Promise<TeamSummary>;
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+export function createHttpApi(baseUrl: string, getToken: () => string | null): Api {
+  const base = baseUrl.replace(/\/+$/, '');
+  async function req<T>(method: string, path: string, body?: any, isForm = false): Promise<T> {
+    const headers: Record<string, string> = {};
+    const tok = getToken();
+    if (tok) headers.Authorization = `Bearer ${tok}`;
+    if (body && !isForm) headers['Content-Type'] = 'application/json';
+    const res = await fetch(base + path, {
+      method,
+      headers,
+      body: body ? (isForm ? body : JSON.stringify(body)) : undefined,
+    });
+    if (!res.ok) {
+      let msg = `${res.status}`;
+      try {
+        const j = await res.json();
+        msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail ?? j);
+      } catch {}
+      throw new ApiError(res.status, msg);
+    }
+    return res.json();
+  }
+  return {
+    login: (email, password) => req('POST', '/v1/auth/login', { email, password }),
+    me: () => req('GET', '/v1/me'),
+    teams: () => req('GET', '/v1/teams'),
+    createTeam: (name, age_group) => req('POST', '/v1/teams', { name, age_group }),
+    teamAthletes: (id) => req('GET', `/v1/teams/${id}/athletes`),
+    createAthlete: (a) => req('POST', '/v1/athletes', a),
+    sessions: (teamId) => req('GET', `/v1/sessions${teamId ? `?team_id=${teamId}` : ''}`),
+    createSession: (team_id, athlete_ids) => req('POST', '/v1/sessions', { team_id, test_code: 'cmj', athlete_ids }),
+    session: (id) => req('GET', `/v1/sessions/${id}`),
+    participantAction: (sid, aid, action, position) =>
+      req('POST', `/v1/sessions/${sid}/participants/${aid}`, { action, position }),
+    closeSession: (id) => req('POST', `/v1/sessions/${id}/close`),
+    sessionSummary: (id) => req('GET', `/v1/sessions/${id}/summary`),
+    createAttempt: (a) => req('POST', '/v1/attempts', a),
+    uploadVideo: (id, uri) => {
+      const fd = new FormData();
+      const name = uri.split('/').pop() || 'clip.mp4';
+      // React Native FormData dosya nesnesi
+      fd.append('file', { uri: uri.startsWith('file://') ? uri : `file://${uri}`, name, type: 'video/mp4' } as any);
+      return req('PUT', `/v1/attempts/${id}/video`, fd, true);
+    },
+    attempt: (id) => req('GET', `/v1/attempts/${id}`),
+    reassign: (id, athlete_id) => req('POST', `/v1/attempts/${id}/reassign`, { athlete_id }),
+    review: (id, decision, flight_time_ms) => req('POST', `/v1/attempts/${id}/review`, { decision, flight_time_ms }),
+    athleteResults: (id) => req('GET', `/v1/athletes/${id}/results?test_code=cmj`),
+    teamSummary: (id) => req('GET', `/v1/teams/${id}/summary?test_code=cmj`),
+  };
+}
+
+export const DEMO = process.env.EXPO_PUBLIC_DEMO === '1';
+export const DEFAULT_API_URL = process.env.EXPO_PUBLIC_API_URL || '';
+
+let mockSingleton: Api | null = null;
+export function getMockApi(): Api {
+  if (!mockSingleton) mockSingleton = createMockApi();
+  return mockSingleton;
+}
