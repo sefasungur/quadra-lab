@@ -33,7 +33,7 @@ def main(argv=None):
     c.add_argument("--email", required=True)
     c.add_argument("--plan", choices=["free", "pro"], default="free")
     k = sub.add_parser("platform-key")
-    k.add_argument("action", choices=["create", "list", "revoke"])
+    k.add_argument("action", choices=["create", "list", "revoke", "enable-managed", "disable-managed"])
     k.add_argument("--label", default="FutbolOkulu")
     k.add_argument("--out", help="anahtarı bu dosyaya yaz (izin 600), ekrana basma")
     k.add_argument("--id", help="revoke için anahtar kimliği (pk_...)")
@@ -66,6 +66,14 @@ def platform_key(a):
     if a.action == "list":
         for k in db.scalars(select(PlatformKey).order_by(PlatformKey.created_at)):
             print(f"{k.id}  {k.status:8}  {k.created_at:%Y-%m-%d %H:%M}  {k.label or ''}")
+        return
+    if a.action in ("enable-managed", "disable-managed"):
+        key = db.get(PlatformKey, a.id or "")
+        if not key or key.provider != "futbolokulu" or key.status != "active":
+            sys.exit("Aktif FutbolOkulu platform anahtarı bulunamadı.")
+        key.can_manage_clubs = a.action == "enable-managed"
+        db.commit()
+        print("Otomatik kulüp hazırlama yetkisi güncellendi: " + key.id)
         return
     if a.action == "revoke":
         k = db.get(PlatformKey, a.id or "")

@@ -53,6 +53,7 @@ def init_db():
 
 # Pilot için basit şema güncellemesi: sonradan eklenen boş bırakılabilir sütunlar
 _LATE_COLUMNS = {
+    "platform_keys": {"can_manage_clubs": "BOOLEAN DEFAULT 0"},
     "organizations": {"city": "VARCHAR(100)", "logo_path": "VARCHAR(500)", "logo_sha256": "VARCHAR(64)",
                       "logo_type": "VARCHAR(40)", "plan": "VARCHAR(20) DEFAULT 'free'",
                       "plan_expires_at": "DATETIME", "sandbox": "BOOLEAN DEFAULT 0"},

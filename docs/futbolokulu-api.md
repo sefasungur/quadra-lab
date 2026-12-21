@@ -507,6 +507,21 @@ Deneme kulübünde gerçek CMJ videosu çekmeden ekranları denemek için yükle
 ## FutbolOkulu ekibine açık sorular
 
 - [x] Sporcu kimlikleri sezonlar arası kalıcı mı? Evet, FutbolOkulu ekibi kalıcı kimlik kullanılmasını istedi.
-- [ ] Veli onayı FutbolOkulu’nda tutulabilir mi, yoksa Quadra Lab’de mi alınmalı?
+- [x] Mevcut kulüp kayıt sürecinde alınan ölçüm izni FutbolOkulu tarafından esas alınır; ikinci mobil teyit istenmez.
 - [ ] Bir antrenörün birden çok kulüpte görevi olabiliyor mu? Quadra Lab’de bir e-posta tek kullanıcıya karşılık gelir.
 - [ ] Değişiklikleri itmek için webhook mümkün mü? Quadra Lab saatte bir otomatik ve elle tetiklenince çeker.
+
+
+## FutbolOkulu tarafından yönetilen aktif kulüpler (21 Aralık 2026)
+
+Kulüp başına Quadra Lab hesabı/onayı gerektiren manuel bağlantı korunur. FutbolOkulu sunucusunun kendi abonelikleri için otomatik bağlantı hazırlaması ayrıca yetkilendirilir: mevcut platform anahtarına yalnız sistem yöneticisi `python -m app.admin_cli platform-key enable-managed --id pk_...` ile bu yetkiyi verir. Varsayılan kapalıdır. Bu, Quadra Pro planını veya insan kullanıcı erişimini açmaz; aktif FutbolOkulu kulüplerine uygulamadan CMJ ölçümü sağlar.
+
+- `PUT /v1/integrations/futbolokulu/managed-clubs/{fo-club-ID}`: `{name, active, expiresAt}`. HTTPS ve platform anahtarı gerekir. `expiresAt` en fazla 35 dakika ileri olabilir; FutbolOkulu 30 dakikalık yetkiyi 15 dakikada bir ve gerektiğinde uygulamadan yeniler. Pasif/silinmiş/süresi bitmiş kulüp kapatılır. Aynı kimlik tekrar gönderilince yeni kulüp açılmaz. Başka platforma ait veya eski manuel bağlantı sessizce sahiplenilmez.
+- `PUT .../{fo-club-ID}/roster`: `{teamId, teamName, athletes:[{id,firstName,lastName,birthYear,jerseyNumber}], measurementConsentConfirmed:true, consentSource:club_registration, confirmedBy:fo-user-ID}`. Yalnız seçili test sporcuları; telefon, e-posta, adres, kimlik veya sağlık bilgisi alınmaz. Ölçüm izni kulüp kayıt sürecinden esas alınır; geri çekilmiş onay bu uç noktada yeniden açılmaz.
+- Kulüp hazırlama arka planda sporcu aktarmaz. Takım/sporcu eşlemesi kalıcı dış kimlikle yapılır; aynı isimler otomatik birleştirilmez. Farklı platform anahtarları arasında yönetilen kulüp erişimi paylaşılmaz.
+- Kısa ömürlü aktiflik doğrulaması sona ererse yeni oturum ve var olan video yükleme yetkisi kapanır. Kaynak askıya alınırsa mevcut ölçümler silinmez; yeni test/video engellenir.
+- Her yönetilen kulübün ayrı, giriş yapamayan bir ölçüm servis kimliği vardır. Bu kimliğe parola, giriş tokeni veya yönetici üyeliği verilmez; ölçüm oturumundaki teknik sahiplik için kullanılır.
+
+FutbolOkulu mobil istemcisinden ek `measurement_consent` alanı istenmez. Kamera arka kamerada, sessiz ve yatay kayıt yapar; desteklenen en az 50 fps doğrulanmadan kayıt başlatmaz. Analiz hizmeti dosyanın gerçek kare hızını ve protokol geçerliliğini ayrıca denetler. Native kamera için yeni uygulama paketi gerekir; OTA ile eksik native modül eklenmez.
+
+Ölçüm izni FutbolOkulu kulüp kayıt sürecinde alınır; mobil istemciden ikinci bir teyit istenmez. Güvenilir sunucu roster çağrısında `measurementConsentConfirmed: true` ve `consentSource: "club_registration"` ile mevcut izin dayanağını belirtir. Geri çekilmiş sporcu izni otomatik yeniden açılmaz.

@@ -101,7 +101,7 @@ app = FastAPI(title="Quadra Lab API", version="0.1.0", lifespan=lifespan)
 _FO_PUBLIC = ("/v1/integrations/futbolokulu/results", "/v1/integrations/futbolokulu/dictionary",
               "/v1/integrations/futbolokulu/mappings", "/v1/integrations/futbolokulu/sandbox",
               "/v1/integrations/futbolokulu/capture", "/v1/integrations/futbolokulu/protocols",
-              "/v1/integrations/futbolokulu/clubs")
+              "/v1/integrations/futbolokulu/clubs", "/v1/integrations/futbolokulu/managed-clubs")
 
 
 @app.exception_handler(HTTPException)
@@ -1170,6 +1170,8 @@ def integration_conn(authorization: str = Header(default=""), x_quadra_club: str
             IntegrationConnection.provider == "futbolokulu", IntegrationConnection.status == "active"))
         if not conn:
             raise HTTPException(401, {"error": "invalid_key", "message": "Anahtar geçersiz, iptal edilmiş veya yenilenmiş"})
+    from .fo_managed import check_access
+    check_access(db, conn, pk if raw.startswith("qlp_") else None)
     _rate_limit(conn.id)
     return conn
 
@@ -1210,6 +1212,9 @@ def fo_platform_clubs(authorization: str = Header(default=""), db: Session = Dep
     _rate_limit("pk:" + pk.id, PLATFORM_RPM)
     out = []
     for conn in _approved_conns(db):
+        from .fo_managed import visible_to
+        if not visible_to(db, conn, pk):
+            continue
         org = db.get(Organization, conn.organization_id)
         if not org:
             continue
@@ -1582,7 +1587,8 @@ def _reason_messages(test_code: str, version: int) -> dict:
 
 def _cap_conn(conn: IntegrationConnection, db: Session) -> Organization:
     org = db.get(Organization, conn.organization_id)
-    if not P.rules(org)["features"].get("futbolokulu"):
+    from .fo_managed import entitled
+    if not P.rules(org)["features"].get("futbolokulu") and not entitled(db, conn):
         raise _fo_err(402, "pro_required", "FutbolOkulu bağlantısı Pro sürümde")
     return org
 
@@ -1837,6 +1843,8 @@ def _attempt_access(db, attempt_id: str, authorization: str, club: str = "") -> 
         if exp is not None and (exp if exp.tzinfo else exp.replace(tzinfo=timezone.utc)) < datetime.now(timezone.utc):
             raise _fo_err(401, "upload_token_expired", "Yükleme yetkisinin süresi doldu; denemeyi aynı attemptId ile yeniden oluşturun")
         s = db.get(TestSession, a.session_id)
+        from .fo_managed import check_upload_access
+        check_upload_access(db, s.connection_id)
         _rate_limit("up:" + a.id)
         return a, s.connection_id
     conn = integration_conn(authorization, club, db)
@@ -1883,3 +1891,7 @@ def fo_attempt(attempt_id: str, authorization: str = Header(default=""), x_quadr
                db: Session = Depends(get_db)):
     a, conn_id = _attempt_access(db, attempt_id, authorization, x_quadra_club)
     return _fo_attempt_out(db, conn_id, a)
+
+
+from .fo_managed import install as install_fo_managed
+install_fo_managed(app)

@@ -249,6 +249,8 @@ class PlatformKey(Base):
     status: Mapped[str] = mapped_column(String(20), default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    can_manage_clubs: Mapped[bool] = mapped_column(Boolean, default=False)
+
 
 
 class TeamMapping(Base):
@@ -286,3 +288,18 @@ class AthleteReport(Base):
     generator: Mapped[str] = mapped_column(String(60))      # ai:<model> | rules:<sürüm>
     facts: Mapped[dict] = mapped_column(JSON)
     report: Mapped[dict] = mapped_column(JSON)
+
+
+class FoManagedClub(Base):
+    """FutbolOkulu subscription entitlement; does not grant a Quadra Pro plan or an interactive login."""
+    __tablename__ = "fo_managed_clubs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    platform_key_id: Mapped[str] = mapped_column(ForeignKey("platform_keys.id"), index=True)
+    external_id: Mapped[str] = mapped_column(String(120), unique=True)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), unique=True)
+    connection_id: Mapped[str] = mapped_column(ForeignKey("integration_connections.id"), unique=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_roster_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    consent_record: Mapped[Optional[dict]] = mapped_column(JSON)
