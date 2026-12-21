@@ -67,7 +67,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Kulüp logosu seçmek için fotoğraflarınıza erişim gerekir.",
-          "cameraPermission": false,
+          "cameraPermission": "Sıçrama testini kaydetmek için kamera kullanılır.",
           "microphonePermission": false
         }
       ],
