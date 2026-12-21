@@ -2,7 +2,7 @@ import React from 'react';
 import { Text, View } from 'react-native';
 
 import type { DetectorPhase } from '../lib/landingDetector';
-import { C } from '../lib/theme';
+import { CAM } from '../lib/theme';
 
 const STEPS: { key: DetectorPhase[]; label: string }[] = [
   { key: ['calibrating', 'ready'], label: 'Bekliyor' },
@@ -29,15 +29,15 @@ export function DetectorStatus({ phase, recording, elapsedMs, safetySeconds }: {
           const on = recording && i <= idx;
           return (
             <View key={s.label} style={{ flex: 1, gap: 4 }}>
-              <View style={{ height: 5, borderRadius: 3, backgroundColor: on ? C.lime : 'rgba(255,255,255,0.18)' }} />
-              <Text style={{ color: on ? C.lime : 'rgba(255,255,255,0.6)', fontSize: 11, fontWeight: '800', textAlign: 'center' }}>{s.label}</Text>
+              <View style={{ height: 5, borderRadius: 3, backgroundColor: on ? CAM.accent : 'rgba(255,255,255,0.18)' }} />
+              <Text style={{ color: on ? CAM.accent : 'rgba(255,255,255,0.6)', fontSize: 11, fontWeight: '800', textAlign: 'center' }}>{s.label}</Text>
             </View>
           );
         })}
       </View>
       <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13, textAlign: 'center', textShadowColor: '#000', textShadowRadius: 4 }}>{msg}</Text>
       {recording && elapsedMs > (safetySeconds - 3) * 1000 && (
-        <Text style={{ color: C.warn, fontSize: 12 }}>İniş görülmezse {Math.max(0, safetySeconds - elapsedMs / 1000).toFixed(0)} sn içinde durur</Text>
+        <Text style={{ color: CAM.warn, fontSize: 12 }}>İniş görülmezse {Math.max(0, safetySeconds - elapsedMs / 1000).toFixed(0)} sn içinde durur</Text>
       )}
     </View>
   );

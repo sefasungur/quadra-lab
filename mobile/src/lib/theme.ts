@@ -130,3 +130,15 @@ export function fmtDate(iso: string) {
 export function heightOf(metrics?: { code: string; value: number }[] | null) {
   return metrics?.find((m) => m.code === 'jump_height')?.value;
 }
+
+/** Kamera ekranı her temada siyah zemin üzerindedir: yazılar temadan bağımsız açık renk. */
+export const CAM = {
+  text: '#FFFFFF',
+  muted: 'rgba(255,255,255,0.72)',
+  accent: '#D4B0DE', // logo morunun siyah üzerinde okunan açık tonu
+  accentInk: '#1A1020',
+  danger: '#FF8A8A',
+  warn: '#F2C36B',
+  panel: 'rgba(255,255,255,0.08)',
+  line: 'rgba(255,255,255,0.28)',
+} as const;
